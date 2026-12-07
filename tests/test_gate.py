@@ -1,7 +1,7 @@
 import pytest
 
 from tokenpilot.gate import decide
-from tokenpilot.models import RunResult
+from tokenpilot.models import CaseResult, RunResult
 
 
 def _run(avg_quality, total_cost):
@@ -41,3 +41,39 @@ def test_quality_drop_exactly_at_tolerance_ships():
 
     assert decision.ship is True
     assert decision.quality_drop == pytest.approx(0.1)
+
+
+def _cases_run(scores, total_cost):
+    results = [
+        CaseResult(case_id=cid, output="", score=s, cost=0.0, input_tokens=0, output_tokens=0)
+        for cid, s in scores
+    ]
+    avg = sum(s for _, s in scores) / len(scores)
+    return RunResult(model="m", prompt_template="p", avg_quality=avg, total_cost=total_cost, case_results=results)
+
+
+_BASE = [("refund-edge", 1.0)] + [(f"c{i}", 0.5) for i in range(9)]
+_CAND = [("refund-edge", 0.0)] + [(f"c{i}", 0.6) for i in range(9)]
+
+
+def test_rejects_when_one_case_regresses_beyond_max_case_drop():
+    baseline, candidate = _cases_run(_BASE, 1.0), _cases_run(_CAND, 0.2)
+
+    decision = decide(baseline, candidate, tolerance=0.1, max_case_drop=0.5)
+
+    assert decision.quality_drop <= 0.1
+    assert decision.ship is False
+    assert "refund-edge" in decision.reason
+
+
+def test_without_max_case_drop_only_average_is_checked():
+    baseline, candidate = _cases_run(_BASE, 1.0), _cases_run(_CAND, 0.2)
+
+    assert decide(baseline, candidate, tolerance=0.1).ship is True
+
+
+def test_duplicate_case_ids_pair_in_order_of_appearance():
+    baseline = _cases_run([("a", 1.0), ("a", 0.0)], 1.0)
+    candidate = _cases_run([("a", 1.0), ("a", 0.0)], 0.2)
+
+    assert decide(baseline, candidate, tolerance=0.1, max_case_drop=0.5).ship is True

@@ -36,7 +36,7 @@ def cmd_run(args) -> int:
     candidate = run_eval_set(
         provider, candidate_spec["model"], candidate_spec["prompt_template"], task.eval_cases
     )
-    decision = gate.decide(baseline, candidate, task.quality_tolerance)
+    decision = gate.decide(baseline, candidate, task.quality_tolerance, task.max_case_drop)
 
     _print_report(task, baseline, candidate, decision)
 
