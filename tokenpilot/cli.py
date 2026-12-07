@@ -78,6 +78,8 @@ def _print_report(task, baseline, candidate, decision) -> None:
     print(f"Reason: {decision.reason}")
     if decision.ship:
         print(f"Cost saved: ${decision.savings:.6f} ({decision.savings_pct:.1f}%)")
+    elif decision.savings <= 0:
+        print("No savings available: candidate is not cheaper than baseline")
     else:
         print(f"Savings forfeited: ${decision.savings:.6f} ({decision.savings_pct:.1f}%) -- not worth the quality risk")
 

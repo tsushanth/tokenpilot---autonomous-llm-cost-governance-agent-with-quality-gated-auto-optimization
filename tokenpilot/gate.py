@@ -23,6 +23,13 @@ def decide(baseline, candidate, tolerance: float) -> GateDecision:
             "-- candidate rejected, keeping baseline."
         )
 
+    if ship and savings <= 0:
+        ship = False
+        reason = (
+            f"Candidate is not cheaper than baseline (candidate ${candidate.total_cost:.6f} "
+            f"vs baseline ${baseline.total_cost:.6f}) -- candidate rejected, keeping baseline."
+        )
+
     return GateDecision(
         ship=ship,
         reason=reason,
