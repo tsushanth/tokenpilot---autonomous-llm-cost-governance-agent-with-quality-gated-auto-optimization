@@ -9,7 +9,7 @@ from pathlib import Path
 
 from tokenpilot import gate, optimizer, store
 from tokenpilot.evaluator import run_eval_set
-from tokenpilot.providers import AnthropicProvider, MockProvider
+from tokenpilot.providers import AnthropicProvider, MockProvider, ProviderError
 
 
 def cmd_run(args) -> int:
@@ -31,12 +31,17 @@ def cmd_run(args) -> int:
             return 1
         provider = AnthropicProvider(api_key=args.api_key)
 
-    baseline = run_eval_set(provider, task.baseline_model, task.prompt_template, task.eval_cases)
-    candidate_spec = optimizer.generate_candidate(task)
-    candidate = run_eval_set(
-        provider, candidate_spec["model"], candidate_spec["prompt_template"], task.eval_cases
-    )
-    decision = gate.decide(baseline, candidate, task.quality_tolerance)
+    try:
+        baseline = run_eval_set(provider, task.baseline_model, task.prompt_template, task.eval_cases)
+        candidate_spec = optimizer.generate_candidate(task)
+        candidate = run_eval_set(
+            provider, candidate_spec["model"], candidate_spec["prompt_template"], task.eval_cases
+        )
+        decision = gate.decide(baseline, candidate, task.quality_tolerance)
+    except ProviderError as e:
+        msg = " ".join(str(e).split())  # keep it to a single line
+        print(f"Error: provider call failed: {msg}", file=sys.stderr)
+        return 2
 
     _print_report(task, baseline, candidate, decision)
 
@@ -99,7 +104,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="tokenpilot")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    run_p = sub.add_parser("run", help="Run a task through optimize -> evaluate -> gate")
+    run_p = sub.add_parser(
+        "run",
+        help="Run a task through optimize -> evaluate -> gate",
+        description="Run a task through optimize -> evaluate -> gate. "
+        "Exit codes: 0 = SHIP, 1 = REJECT (or bad input), 2 = provider error.",
+    )
     run_p.add_argument("task_file", help="Path to a task JSON file")
     run_p.add_argument("--mock", action="store_true", help="Use the deterministic mock provider (no API key)")
     run_p.add_argument("--api-key", default=None, help="Anthropic API key (else ANTHROPIC_API_KEY env var)")
