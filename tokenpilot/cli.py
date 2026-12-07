@@ -18,6 +18,19 @@ def cmd_run(args) -> int:
     except FileNotFoundError as e:
         print(f"Error: task file not found: {e.filename}", file=sys.stderr)
         return 1
+    except json.JSONDecodeError as e:
+        print(f"Error: {args.task_file} is not valid JSON: {e}", file=sys.stderr)
+        return 2
+    except KeyError as e:
+        print(f"Error: {args.task_file} is missing required field {e.args[0]!r}", file=sys.stderr)
+        return 2
+
+    problems = store.validate_task(task)
+    if problems:
+        print(f"Error: invalid task file {args.task_file}:", file=sys.stderr)
+        for problem in problems:
+            print(f"  - {problem}", file=sys.stderr)
+        return 2
 
     if args.mock:
         provider = MockProvider(task.eval_cases)
