@@ -47,7 +47,7 @@ python -m tokenpilot run examples/support_bot_task.json --mock
 # -> baseline vs candidate cost/quality table, Gate: SHIP, cost saved
 
 python -m tokenpilot run examples/refund_bot_task.json --mock
-# -> Gate: REJECT, with the forfeited savings and why quality didn't hold
+# -> Haiku attempt REJECTed, escalates to the mid tier (Sonnet), Gate: SHIP
 ```
 
 `--mock` uses a deterministic, zero-network provider with canned responses

@@ -32,11 +32,18 @@ def cmd_run(args) -> int:
         provider = AnthropicProvider(api_key=args.api_key)
 
     baseline = run_eval_set(provider, task.baseline_model, task.prompt_template, task.eval_cases)
-    candidate_spec = optimizer.generate_candidate(task)
-    candidate = run_eval_set(
-        provider, candidate_spec["model"], candidate_spec["prompt_template"], task.eval_cases
-    )
-    decision = gate.decide(baseline, candidate, task.quality_tolerance)
+    # Cheap-first escalation: try each cheaper model in order, stop at the
+    # first one the gate ships. If none ships, the last attempt is reported.
+    specs = optimizer.generate_candidates(task) or [optimizer.generate_candidate(task)]
+    attempts = []
+    for spec in specs:
+        candidate = run_eval_set(provider, spec["model"], spec["prompt_template"], task.eval_cases)
+        decision = gate.decide(baseline, candidate, task.quality_tolerance)
+        print(f"Attempt: {candidate.model} quality={candidate.avg_quality:.3f} -> {'SHIP' if decision.ship else 'REJECT'}")
+        attempts.append({"model": candidate.model, "avg_quality": candidate.avg_quality, "ship": decision.ship})
+        if decision.ship:
+            break
+    print()
 
     _print_report(task, baseline, candidate, decision)
 
@@ -46,6 +53,7 @@ def cmd_run(args) -> int:
             "baseline": asdict(baseline),
             "candidate": asdict(candidate),
             "decision": asdict(decision),
+            "attempts": attempts,
         },
         runs_dir=args.runs_dir,
     )

@@ -5,7 +5,7 @@ state-of-the-art compressor."""
 
 import re
 
-from tokenpilot.providers import CHEAP_MODEL
+from tokenpilot.providers import CHEAP_MODEL, PRICE_TABLE
 
 # (pattern, replacement) pairs applied in order. Case-insensitive; each strips
 # a filler word/phrase that carries no instruction-following signal.
@@ -39,11 +39,23 @@ def compress_prompt(template: str) -> str:
     return text.strip()
 
 
+def generate_candidates(task) -> list:
+    """Returns candidate specs ({"prompt_template": ..., "model": ...}) for
+    every PRICE_TABLE model whose input price is below the baseline's, ordered
+    cheapest-first, each with filler stripped from the prompt template."""
+    baseline_price = PRICE_TABLE[task.baseline_model]["input_per_mtok"]
+    prompt = compress_prompt(task.prompt_template)
+    cheaper = sorted(
+        (m for m, p in PRICE_TABLE.items() if p["input_per_mtok"] < baseline_price),
+        key=lambda m: PRICE_TABLE[m]["input_per_mtok"],
+    )
+    return [{"prompt_template": prompt, "model": m} for m in cheaper]
+
+
 def generate_candidate(task) -> dict:
-    """Returns {"prompt_template": ..., "model": ...} — a cheaper variant of
-    the task's baseline, always routed to the cheap tier and with filler
-    stripped from the prompt template."""
-    return {
-        "prompt_template": compress_prompt(task.prompt_template),
-        "model": CHEAP_MODEL,
-    }
+    """Returns the cheapest candidate (kept for backward compatibility). Falls
+    back to the cheap tier when nothing is cheaper than the baseline."""
+    candidates = generate_candidates(task)
+    if candidates:
+        return candidates[0]
+    return {"prompt_template": compress_prompt(task.prompt_template), "model": CHEAP_MODEL}
