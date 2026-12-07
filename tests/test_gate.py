@@ -1,6 +1,6 @@
 import pytest
 
-from tokenpilot.gate import decide
+from tokenpilot.gate import decide, project_monthly
 from tokenpilot.models import RunResult
 
 
@@ -74,3 +74,15 @@ def test_quality_failure_reason_kept_when_also_more_expensive():
 
     assert decision.ship is False
     assert "exceeds tolerance" in decision.reason
+
+
+def test_project_monthly_scales_eval_average_to_volume():
+    decision = decide(_run(0.90, 0.04), _run(0.85, 0.01), tolerance=0.1)
+
+    proj = project_monthly(decision, n_cases=4, monthly_calls=100_000)
+
+    assert proj["baseline_monthly_cost"] == pytest.approx(1000.0)
+    assert proj["candidate_monthly_cost"] == pytest.approx(250.0)
+    assert proj["monthly_savings"] == pytest.approx(750.0)
+    assert proj["monthly_calls"] == 100_000
+    assert proj["n_eval_cases"] == 4

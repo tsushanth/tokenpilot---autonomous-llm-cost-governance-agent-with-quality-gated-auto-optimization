@@ -58,15 +58,17 @@ def cmd_run(args) -> int:
 
     _print_report(task, baseline, candidate, decision)
 
-    run_id, path = store.save_run(
-        task.name,
-        {
-            "baseline": asdict(baseline),
-            "candidate": asdict(candidate),
-            "decision": asdict(decision),
-        },
-        runs_dir=args.runs_dir,
-    )
+    record = {
+        "baseline": asdict(baseline),
+        "candidate": asdict(candidate),
+        "decision": asdict(decision),
+    }
+    if args.monthly_calls is not None and task.eval_cases:
+        projection = gate.project_monthly(decision, len(task.eval_cases), args.monthly_calls)
+        _print_projection(projection)
+        record["projection"] = projection
+
+    run_id, path = store.save_run(task.name, record, runs_dir=args.runs_dir)
     print(f"\nSaved run {run_id} -> {path}")
 
     return 0 if decision.ship else 1
@@ -87,6 +89,16 @@ def _print_report(task, baseline, candidate, decision) -> None:
         print("No savings available: candidate is not cheaper than baseline")
     else:
         print(f"Savings forfeited: ${decision.savings:.6f} ({decision.savings_pct:.1f}%) -- not worth the quality risk")
+
+
+def _print_projection(p) -> None:
+    print()
+    print(
+        f"Projected monthly (estimate from eval-set average, {p['monthly_calls']:,} calls):"
+    )
+    print(f"  baseline cost:   ${p['baseline_monthly_cost']:,.2f}")
+    print(f"  candidate cost:  ${p['candidate_monthly_cost']:,.2f}")
+    print(f"  monthly savings: ${p['monthly_savings']:,.2f}")
 
 
 def cmd_list_runs(args) -> int:
@@ -129,6 +141,10 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--mock", action="store_true", help="Use the deterministic mock provider (no API key)")
     run_p.add_argument("--api-key", default=None, help="Anthropic API key (else ANTHROPIC_API_KEY env var)")
     run_p.add_argument("--runs-dir", type=Path, default=store.DEFAULT_RUNS_DIR)
+    run_p.add_argument(
+        "--monthly-calls", type=int, default=None, metavar="N",
+        help="Project monthly cost/savings for N calls (estimate from eval-set average)",
+    )
     run_p.set_defaults(func=cmd_run)
 
     list_p = sub.add_parser("list-runs", help="List saved run history")
