@@ -1,8 +1,66 @@
+import json
 import shutil
 
 import pytest
 
+from tokenpilot import cli
 from tokenpilot.cli import main
+
+
+def _write_task(tmp_path, **overrides):
+    with open("examples/support_bot_task.json") as f:
+        task = json.load(f)
+    task.update(overrides)
+    for key in [k for k, v in overrides.items() if v is None]:
+        del task[key]
+    path = tmp_path / "task.json"
+    path.write_text(json.dumps(task))
+    return str(path)
+
+
+@pytest.fixture
+def no_providers(monkeypatch):
+    def fail(*args, **kwargs):
+        raise AssertionError("provider should not be constructed for an invalid task")
+
+    monkeypatch.setattr(cli, "MockProvider", fail)
+    monkeypatch.setattr(cli, "AnthropicProvider", fail)
+
+
+def test_unknown_baseline_model_exits_2(capsys, tmp_path, no_providers):
+    path = _write_task(tmp_path, baseline_model="gpt-nope")
+
+    exit_code = main(["run", path, "--mock", "--runs-dir", str(tmp_path / "runs")])
+
+    err = capsys.readouterr().err
+    assert exit_code == 2
+    assert "gpt-nope" in err
+    assert "claude-opus-5" in err
+
+
+def test_unknown_scorer_exits_2(capsys, tmp_path, no_providers):
+    with open("examples/support_bot_task.json") as f:
+        cases = json.load(f)["eval_cases"]
+    cases[0]["scorer"] = "vibes"
+    path = _write_task(tmp_path, eval_cases=cases)
+
+    exit_code = main(["run", path, "--mock", "--runs-dir", str(tmp_path / "runs")])
+
+    err = capsys.readouterr().err
+    assert exit_code == 2
+    assert "'vibes'" in err
+    assert "exact_match" in err
+
+
+def test_missing_field_names_the_field(capsys, tmp_path, no_providers):
+    path = _write_task(tmp_path, prompt_template=None)
+
+    exit_code = main(["run", path, "--mock", "--runs-dir", str(tmp_path / "runs")])
+
+    err = capsys.readouterr().err
+    assert exit_code == 2
+    assert "'prompt_template'" in err
+    assert "Traceback" not in err
 
 
 @pytest.fixture
