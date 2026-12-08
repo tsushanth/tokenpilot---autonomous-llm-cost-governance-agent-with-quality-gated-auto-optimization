@@ -37,6 +37,10 @@ class Completion:
     output_tokens: int
 
 
+class ProviderError(Exception):
+    """Raised when an LLM provider call fails (auth, rate limit, network, bad model)."""
+
+
 class Provider(Protocol):
     def complete(self, model: str, prompt: str) -> Completion: ...
 
@@ -80,14 +84,18 @@ class AnthropicProvider:
     def __init__(self, api_key=None):
         import anthropic  # imported lazily so --mock never requires the package
 
+        self._api_error = anthropic.APIError
         self.client = anthropic.Anthropic(api_key=api_key)
 
     def complete(self, model: str, prompt: str) -> Completion:
-        response = self.client.messages.create(
-            model=model,
-            max_tokens=1024,
-            messages=[{"role": "user", "content": prompt}],
-        )
+        try:
+            response = self.client.messages.create(
+                model=model,
+                max_tokens=1024,
+                messages=[{"role": "user", "content": prompt}],
+            )
+        except self._api_error as e:
+            raise ProviderError(f"{model}: {type(e).__name__}: {e}") from e
         text = "".join(block.text for block in response.content if hasattr(block, "text"))
         return Completion(
             text=text,

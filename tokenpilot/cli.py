@@ -9,7 +9,7 @@ from pathlib import Path
 
 from tokenpilot import gate, optimizer, store
 from tokenpilot.evaluator import run_eval_set
-from tokenpilot.providers import AnthropicProvider, MockProvider
+from tokenpilot.providers import AnthropicProvider, MockProvider, ProviderError
 
 
 def cmd_run(args) -> int:
@@ -18,6 +18,19 @@ def cmd_run(args) -> int:
     except FileNotFoundError as e:
         print(f"Error: task file not found: {e.filename}", file=sys.stderr)
         return 1
+    except json.JSONDecodeError as e:
+        print(f"Error: {args.task_file} is not valid JSON: {e}", file=sys.stderr)
+        return 2
+    except KeyError as e:
+        print(f"Error: {args.task_file} is missing required field {e.args[0]!r}", file=sys.stderr)
+        return 2
+
+    problems = store.validate_task(task)
+    if problems:
+        print(f"Error: invalid task file {args.task_file}:", file=sys.stderr)
+        for problem in problems:
+            print(f"  - {problem}", file=sys.stderr)
+        return 2
 
     if args.mock:
         provider = MockProvider(task.eval_cases)
@@ -31,24 +44,31 @@ def cmd_run(args) -> int:
             return 1
         provider = AnthropicProvider(api_key=args.api_key)
 
-    baseline = run_eval_set(provider, task.baseline_model, task.prompt_template, task.eval_cases)
-    candidate_spec = optimizer.generate_candidate(task)
-    candidate = run_eval_set(
-        provider, candidate_spec["model"], candidate_spec["prompt_template"], task.eval_cases
-    )
-    decision = gate.decide(baseline, candidate, task.quality_tolerance, task.max_case_drop)
+    try:
+        baseline = run_eval_set(provider, task.baseline_model, task.prompt_template, task.eval_cases)
+        candidate_spec = optimizer.generate_candidate(task)
+        candidate = run_eval_set(
+            provider, candidate_spec["model"], candidate_spec["prompt_template"], task.eval_cases
+        )
+        decision = gate.decide(baseline, candidate, task.quality_tolerance, task.max_case_drop)
+    except ProviderError as e:
+        msg = " ".join(str(e).split())  # keep it to a single line
+        print(f"Error: provider call failed: {msg}", file=sys.stderr)
+        return 2
 
     _print_report(task, baseline, candidate, decision)
 
-    run_id, path = store.save_run(
-        task.name,
-        {
-            "baseline": asdict(baseline),
-            "candidate": asdict(candidate),
-            "decision": asdict(decision),
-        },
-        runs_dir=args.runs_dir,
-    )
+    record = {
+        "baseline": asdict(baseline),
+        "candidate": asdict(candidate),
+        "decision": asdict(decision),
+    }
+    if args.monthly_calls is not None and task.eval_cases:
+        projection = gate.project_monthly(decision, len(task.eval_cases), args.monthly_calls)
+        _print_projection(projection)
+        record["projection"] = projection
+
+    run_id, path = store.save_run(task.name, record, runs_dir=args.runs_dir)
     print(f"\nSaved run {run_id} -> {path}")
 
     return 0 if decision.ship else 1
@@ -65,8 +85,20 @@ def _print_report(task, baseline, candidate, decision) -> None:
     print(f"Reason: {decision.reason}")
     if decision.ship:
         print(f"Cost saved: ${decision.savings:.6f} ({decision.savings_pct:.1f}%)")
+    elif decision.savings <= 0:
+        print("No savings available: candidate is not cheaper than baseline")
     else:
         print(f"Savings forfeited: ${decision.savings:.6f} ({decision.savings_pct:.1f}%) -- not worth the quality risk")
+
+
+def _print_projection(p) -> None:
+    print()
+    print(
+        f"Projected monthly (estimate from eval-set average, {p['monthly_calls']:,} calls):"
+    )
+    print(f"  baseline cost:   ${p['baseline_monthly_cost']:,.2f}")
+    print(f"  candidate cost:  ${p['candidate_monthly_cost']:,.2f}")
+    print(f"  monthly savings: ${p['monthly_savings']:,.2f}")
 
 
 def cmd_list_runs(args) -> int:
@@ -99,11 +131,20 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="tokenpilot")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    run_p = sub.add_parser("run", help="Run a task through optimize -> evaluate -> gate")
+    run_p = sub.add_parser(
+        "run",
+        help="Run a task through optimize -> evaluate -> gate",
+        description="Run a task through optimize -> evaluate -> gate. "
+        "Exit codes: 0 = SHIP, 1 = REJECT (or bad input), 2 = provider error.",
+    )
     run_p.add_argument("task_file", help="Path to a task JSON file")
     run_p.add_argument("--mock", action="store_true", help="Use the deterministic mock provider (no API key)")
     run_p.add_argument("--api-key", default=None, help="Anthropic API key (else ANTHROPIC_API_KEY env var)")
     run_p.add_argument("--runs-dir", type=Path, default=store.DEFAULT_RUNS_DIR)
+    run_p.add_argument(
+        "--monthly-calls", type=int, default=None, metavar="N",
+        help="Project monthly cost/savings for N calls (estimate from eval-set average)",
+    )
     run_p.set_defaults(func=cmd_run)
 
     list_p = sub.add_parser("list-runs", help="List saved run history")

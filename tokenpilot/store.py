@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from tokenpilot.models import Task
+from tokenpilot.providers import PRICE_TABLE
+from tokenpilot.scoring import SCORERS
 
 DEFAULT_RUNS_DIR = Path("runs")
 
@@ -15,6 +17,28 @@ DEFAULT_RUNS_DIR = Path("runs")
 def load_task(path) -> Task:
     with open(path) as f:
         return Task.from_dict(json.load(f))
+
+
+def validate_task(task: Task) -> list:
+    """Return problems that would otherwise fail a run after provider calls began."""
+    errors = []
+    if task.baseline_model not in PRICE_TABLE:
+        errors.append(
+            f"unknown baseline_model {task.baseline_model!r}; "
+            f"known models: {', '.join(sorted(PRICE_TABLE))}"
+        )
+    if not task.eval_cases:
+        errors.append("eval_cases is empty; add at least one eval case")
+    for case in task.eval_cases:
+        if case.scorer not in SCORERS:
+            errors.append(
+                f"eval case {case.id!r} uses unknown scorer {case.scorer!r}; "
+                f"known scorers: {', '.join(sorted(SCORERS))}"
+            )
+    tol = task.quality_tolerance
+    if isinstance(tol, bool) or not isinstance(tol, (int, float)) or not 0 <= tol <= 1:
+        errors.append(f"quality_tolerance must be a number between 0 and 1, got {tol!r}")
+    return errors
 
 
 def save_run(task_name: str, record: dict, runs_dir: Path = DEFAULT_RUNS_DIR) -> tuple[str, Path]:

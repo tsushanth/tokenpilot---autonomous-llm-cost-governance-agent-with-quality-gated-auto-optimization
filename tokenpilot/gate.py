@@ -57,6 +57,13 @@ def decide(
                 f"{max_case_drop:.3f} -- candidate rejected, keeping baseline."
             )
 
+    if ship and savings <= 0:
+        ship = False
+        reason = (
+            f"Candidate is not cheaper than baseline (candidate ${candidate.total_cost:.6f} "
+            f"vs baseline ${baseline.total_cost:.6f}) -- candidate rejected, keeping baseline."
+        )
+
     return GateDecision(
         ship=ship,
         reason=reason,
@@ -67,3 +74,19 @@ def decide(
         savings=savings,
         savings_pct=savings_pct,
     )
+
+
+def project_monthly(decision: GateDecision, n_cases: int, monthly_calls: int) -> dict:
+    """Estimate monthly cost by scaling the eval-set per-call average to an
+    expected call volume. Only as representative as the eval set itself."""
+    if n_cases <= 0:
+        raise ValueError("n_cases must be positive")
+    baseline_monthly = decision.baseline_cost / n_cases * monthly_calls
+    candidate_monthly = decision.candidate_cost / n_cases * monthly_calls
+    return {
+        "monthly_calls": monthly_calls,
+        "n_eval_cases": n_cases,
+        "baseline_monthly_cost": baseline_monthly,
+        "candidate_monthly_cost": candidate_monthly,
+        "monthly_savings": baseline_monthly - candidate_monthly,
+    }
