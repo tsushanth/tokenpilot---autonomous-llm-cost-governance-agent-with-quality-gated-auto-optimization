@@ -80,13 +80,13 @@ def test_support_bot_ships(capsys, runs_dir):
     assert "REJECT" not in out
 
 
-def test_refund_bot_rejects(capsys, runs_dir):
+def test_refund_bot_escalates_past_rejected_cheap_tier(capsys, runs_dir):
     exit_code = main(["run", "examples/refund_bot_task.json", "--mock", "--runs-dir", str(runs_dir)])
 
     out = capsys.readouterr().out
-    assert exit_code == 1
-    assert "REJECT" in out
-    assert "forfeited" in out
+    assert exit_code == 0
+    assert "-> REJECT" in out
+    assert "Gate: SHIP" in out
 
 
 def test_run_is_persisted_and_listable(capsys, runs_dir):
