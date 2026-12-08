@@ -2,10 +2,35 @@
 trustworthy instead of just cheap. A candidate is only worth shipping if its
 quality drop from baseline stays within the task's declared tolerance."""
 
+from typing import Optional
+
 from tokenpilot.models import GateDecision
 
 
-def decide(baseline, candidate, tolerance: float) -> GateDecision:
+def _worst_case_drop(baseline, candidate):
+    """Return (case_id, drop) for the case whose score fell the most, pairing
+    baseline and candidate cases by case_id. Duplicate ids are paired in order
+    of appearance (1st with 1st, 2nd with 2nd); unpaired cases are ignored."""
+    cand_by_id = {}
+    for cr in candidate.case_results:
+        cand_by_id.setdefault(cr.case_id, []).append(cr)
+    seen = {}
+    worst = None
+    for br in baseline.case_results:
+        idx = seen.get(br.case_id, 0)
+        seen[br.case_id] = idx + 1
+        matches = cand_by_id.get(br.case_id, [])
+        if idx >= len(matches):
+            continue
+        drop = br.score - matches[idx].score
+        if worst is None or drop > worst[1]:
+            worst = (br.case_id, drop)
+    return worst
+
+
+def decide(
+    baseline, candidate, tolerance: float, max_case_drop: Optional[float] = None
+) -> GateDecision:
     quality_drop = baseline.avg_quality - candidate.avg_quality
     savings = baseline.total_cost - candidate.total_cost
     savings_pct = (savings / baseline.total_cost * 100) if baseline.total_cost else 0.0
@@ -22,6 +47,15 @@ def decide(baseline, candidate, tolerance: float) -> GateDecision:
             f"Quality drop {quality_drop:.3f} exceeds tolerance {tolerance:.3f} "
             "-- candidate rejected, keeping baseline."
         )
+
+    if ship and max_case_drop is not None:
+        worst = _worst_case_drop(baseline, candidate)
+        if worst is not None and worst[1] > max_case_drop:
+            ship = False
+            reason = (
+                f"Case '{worst[0]}' dropped {worst[1]:.3f}, exceeding max_case_drop "
+                f"{max_case_drop:.3f} -- candidate rejected, keeping baseline."
+            )
 
     if ship and savings <= 0:
         ship = False
