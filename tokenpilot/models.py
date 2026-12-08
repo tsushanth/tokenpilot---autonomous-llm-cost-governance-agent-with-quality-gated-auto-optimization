@@ -36,6 +36,8 @@ class Task:
     prompt_template: str
     quality_tolerance: float
     eval_cases: list
+    # Optional per-case limit: reject if any single case's score drops more than this.
+    max_case_drop: Optional[float] = None
 
     @staticmethod
     def from_dict(d: dict) -> "Task":
@@ -45,6 +47,7 @@ class Task:
             prompt_template=d["prompt_template"],
             quality_tolerance=d["quality_tolerance"],
             eval_cases=[EvalCase.from_dict(c) for c in d["eval_cases"]],
+            max_case_drop=d.get("max_case_drop"),
         )
 
 
