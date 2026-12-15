@@ -63,3 +63,24 @@ def test_run_eval_set_aggregates_score_and_cost():
     assert candidate.total_cost > 0
     # cheap tier must actually be cheaper for the same workload
     assert candidate.total_cost < baseline.total_cost
+
+
+def test_run_eval_set_concurrency_preserves_results_and_order():
+    cases = [
+        EvalCase(
+            id=f"c{i}",
+            input=f"Question number {i}?",
+            scorer="keyword_overlap",
+            expected=[f"answer{i}"],
+            mock_baseline=f"answer{i} " + "word " * i,
+            mock_candidate="unsure" if i % 3 else f"answer{i}",
+        )
+        for i in range(10)
+    ]
+    provider = MockProvider(cases)
+
+    for model in ("claude-opus-5", "claude-haiku-4-5-20251001"):
+        serial = run_eval_set(provider, model, "{input}", cases)
+        parallel = run_eval_set(provider, model, "{input}", cases, concurrency=4)
+        assert parallel == serial
+        assert [r.case_id for r in parallel.case_results] == [c.id for c in cases]
