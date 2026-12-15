@@ -137,3 +137,31 @@ def test_no_projection_without_flag(capsys, runs_dir):
     assert "Projected" not in out
     record = json.loads(next(runs_dir.glob("*/*.json")).read_text())
     assert "projection" not in record
+
+
+def test_json_summary_ship(capsys, runs_dir):
+    exit_code = main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir),
+                      "--json", "--monthly-calls", "1000"])
+    out = capsys.readouterr().out
+
+    summary = json.loads(out)
+    assert exit_code == 0
+    assert summary["ship"] is True
+    assert summary["task_name"] == "support_bot"
+    assert summary["projection"]["monthly_calls"] == 1000
+    saved = json.loads(next(runs_dir.glob("*/*.json")).read_text())
+    assert summary["run_id"] == saved["run_id"]
+    assert summary["savings"] == saved["decision"]["savings"]
+    assert summary["attempts"] == saved["attempts"]
+
+
+def test_json_summary_exit_code_matches_text_mode(capsys, runs_dir):
+    for path in ["examples/support_bot_task.json", "examples/refund_bot_task.json"]:
+        text_code = main(["run", path, "--mock", "--runs-dir", str(runs_dir)])
+        text_out = capsys.readouterr().out
+        assert "Saved run" in text_out
+        json_code = main(["run", path, "--mock", "--runs-dir", str(runs_dir), "--json"])
+        summary = json.loads(capsys.readouterr().out)
+        assert json_code == text_code
+        assert summary["ship"] == (text_code == 0)
+        assert "projection" not in summary
