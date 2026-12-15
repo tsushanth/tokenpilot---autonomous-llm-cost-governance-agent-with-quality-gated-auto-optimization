@@ -9,7 +9,13 @@ from pathlib import Path
 
 from tokenpilot import gate, optimizer, store
 from tokenpilot.evaluator import run_eval_set
-from tokenpilot.providers import AnthropicProvider, MockProvider, ProviderError
+from tokenpilot.providers import (
+    AnthropicProvider,
+    BudgetExceeded,
+    MeteredProvider,
+    MockProvider,
+    ProviderError,
+)
 
 
 def cmd_run(args) -> int:
@@ -43,6 +49,7 @@ def cmd_run(args) -> int:
             )
             return 1
         provider = AnthropicProvider(api_key=args.api_key)
+    provider = MeteredProvider(provider, max_spend=args.max_spend)
 
     try:
         baseline = run_eval_set(provider, task.baseline_model, task.prompt_template, task.eval_cases)
@@ -57,6 +64,9 @@ def cmd_run(args) -> int:
             attempts.append({"model": candidate.model, "avg_quality": candidate.avg_quality, "ship": decision.ship})
             if decision.ship:
                 break
+    except BudgetExceeded as e:
+        print(f"Error: budget exceeded: {e}", file=sys.stderr)
+        return 2
     except ProviderError as e:
         msg = " ".join(str(e).split())  # keep it to a single line
         print(f"Error: provider call failed: {msg}", file=sys.stderr)
@@ -70,11 +80,14 @@ def cmd_run(args) -> int:
         "candidate": asdict(candidate),
         "decision": asdict(decision),
         "attempts": attempts,
+        "spent_usd": provider.spent_usd,
     }
     if args.monthly_calls is not None and task.eval_cases:
         projection = gate.project_monthly(decision, len(task.eval_cases), args.monthly_calls)
         _print_projection(projection)
         record["projection"] = projection
+
+    print(f"\nTotal API spend this run: ${provider.spent_usd:.6f}")
 
     run_id, path = store.save_run(task.name, record, runs_dir=args.runs_dir)
     print(f"\nSaved run {run_id} -> {path}")
@@ -143,7 +156,7 @@ def build_parser() -> argparse.ArgumentParser:
         "run",
         help="Run a task through optimize -> evaluate -> gate",
         description="Run a task through optimize -> evaluate -> gate. "
-        "Exit codes: 0 = SHIP, 1 = REJECT (or bad input), 2 = provider error.",
+        "Exit codes: 0 = SHIP, 1 = REJECT (or bad input), 2 = provider error or --max-spend exceeded.",
     )
     run_p.add_argument("task_file", help="Path to a task JSON file")
     run_p.add_argument("--mock", action="store_true", help="Use the deterministic mock provider (no API key)")
@@ -152,6 +165,10 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument(
         "--monthly-calls", type=int, default=None, metavar="N",
         help="Project monthly cost/savings for N calls (estimate from eval-set average)",
+    )
+    run_p.add_argument(
+        "--max-spend", type=float, default=None, metavar="USD",
+        help="Stop the run (exit 2) once total API spend, including judge calls, exceeds USD",
     )
     run_p.set_defaults(func=cmd_run)
 
