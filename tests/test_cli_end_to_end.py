@@ -137,3 +137,47 @@ def test_no_projection_without_flag(capsys, runs_dir):
     assert "Projected" not in out
     record = json.loads(next(runs_dir.glob("*/*.json")).read_text())
     assert "projection" not in record
+
+
+def _run_and_load(capsys, runs_dir, *extra):
+    exit_code = main(["run", "examples/refund_bot_task.json", "--mock", "--runs-dir", str(runs_dir), *extra])
+    out = capsys.readouterr().out
+    (path,) = runs_dir.glob("*/*.json")
+    record = json.loads(path.read_text())
+    record.pop("run_id")
+    report = out.split("\nSaved run")[0]
+    return exit_code, report, record
+
+
+def test_concurrency_matches_default_run(capsys, tmp_path):
+    default = _run_and_load(capsys, tmp_path / "serial")
+    parallel = _run_and_load(capsys, tmp_path / "parallel", "--concurrency", "4")
+
+    assert parallel == default
+
+
+def test_provider_error_with_concurrency_exits_2(capsys, runs_dir, monkeypatch):
+    class FailingProvider:
+        def __init__(self, eval_cases):
+            pass
+
+        def complete(self, model, prompt):
+            raise ProviderError(f"{model}: RateLimitError: slow down")
+
+    monkeypatch.setattr(cli, "MockProvider", FailingProvider)
+    exit_code = main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir),
+                      "--concurrency", "4"])
+
+    err = capsys.readouterr().err
+    assert exit_code == 2
+    assert err.startswith("Error: provider call failed:")
+    assert err.count("\n") == 1
+
+
+def test_concurrency_zero_rejected(capsys, runs_dir, no_providers):
+    with pytest.raises(SystemExit) as exc:
+        main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir),
+              "--concurrency", "0"])
+
+    assert exc.value.code == 2
+    assert "--concurrency" in capsys.readouterr().err
