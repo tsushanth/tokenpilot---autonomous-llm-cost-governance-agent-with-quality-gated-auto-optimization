@@ -143,13 +143,17 @@ def test_regressed_case_printed_and_saved(capsys, tmp_path):
     with open("examples/support_bot_task.json") as f:
         cases = json.load(f)["eval_cases"]
     cases[0]["mock_candidate"] = "Sorry, I can't help."
-    path = _write_task(tmp_path, eval_cases=cases, quality_tolerance=1.0)
+    # Relax the average tolerance and drop any per-case limit so the cheap
+    # tier ships; escalating to the mid tier would leave no regressions.
+    path = _write_task(tmp_path, eval_cases=cases, quality_tolerance=1.0, max_case_drop=None)
     runs = tmp_path / "runs"
 
     main(["run", path, "--mock", "--runs-dir", str(runs)])
     out = capsys.readouterr().out
 
     record = json.loads(next(runs.glob("*/*.json")).read_text())
+    assert record["attempts"][0]["ship"] is True
+    assert record["regressions"], "expected the cheap-tier candidate to regress a case"
     top = record["regressions"][0]
     assert top["case_id"] == cases[0]["id"]
     assert "Regressed cases" in out
