@@ -101,6 +101,26 @@ def test_run_is_persisted_and_listable(capsys, runs_dir):
     assert "SHIP" in out
 
 
+def test_list_runs_skips_corrupt_file(capsys, runs_dir):
+    main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir)])
+    capsys.readouterr()
+    (valid_file,) = (runs_dir / "support_bot").glob("*.json")
+    run_id = valid_file.stem
+    corrupt = runs_dir / "support_bot" / "support_bot-corrupt.json"
+    corrupt.write_text('{"run_id": "trunc')
+
+    exit_code = main(["list-runs", "--runs-dir", str(runs_dir)])
+    captured = capsys.readouterr()
+
+    assert exit_code == 0
+    assert run_id in captured.out
+    assert f"Warning: skipped unreadable run file {corrupt}" in captured.err
+    assert "Traceback" not in captured.err
+
+    assert main(["show-run", run_id, "--runs-dir", str(runs_dir)]) == 0
+    assert json.loads(capsys.readouterr().out)["run_id"] == run_id
+
+
 def test_provider_error_exits_2_without_saving(capsys, runs_dir, monkeypatch):
     class FailingProvider:
         def __init__(self, eval_cases):
