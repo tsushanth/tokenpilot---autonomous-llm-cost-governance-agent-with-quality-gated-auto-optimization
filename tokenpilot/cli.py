@@ -110,7 +110,10 @@ def _print_projection(p) -> None:
 
 
 def cmd_list_runs(args) -> int:
-    records = store.list_runs(task_name=args.task_name, runs_dir=args.runs_dir)
+    skipped = []
+    records = store.list_runs(task_name=args.task_name, runs_dir=args.runs_dir, skipped=skipped)
+    for path in skipped:
+        print(f"Warning: skipped unreadable run file {path}", file=sys.stderr)
     if not records:
         print("No runs found.")
         return 0
