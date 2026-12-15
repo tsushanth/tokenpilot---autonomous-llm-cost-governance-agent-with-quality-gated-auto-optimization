@@ -64,12 +64,15 @@ def cmd_run(args) -> int:
     print()
 
     _print_report(task, baseline, candidate, decision)
+    regressed = gate.regressions(baseline, candidate)
+    _print_regressions(regressed)
 
     record = {
         "baseline": asdict(baseline),
         "candidate": asdict(candidate),
         "decision": asdict(decision),
         "attempts": attempts,
+        "regressions": regressed,
     }
     if args.monthly_calls is not None and task.eval_cases:
         projection = gate.project_monthly(decision, len(task.eval_cases), args.monthly_calls)
@@ -97,6 +100,22 @@ def _print_report(task, baseline, candidate, decision) -> None:
         print("No savings available: candidate is not cheaper than baseline")
     else:
         print(f"Savings forfeited: ${decision.savings:.6f} ({decision.savings_pct:.1f}%) -- not worth the quality risk")
+
+
+MAX_REGRESSIONS_SHOWN = 5
+
+
+def _print_regressions(regressed) -> None:
+    print()
+    if not regressed:
+        print("No case regressed")
+        return
+    print(f"Regressed cases ({len(regressed)}, largest drop first):")
+    print(f"  {'case':<28}{'baseline':>10}{'candidate':>11}{'drop':>8}")
+    for r in regressed[:MAX_REGRESSIONS_SHOWN]:
+        print(f"  {r['case_id']:<28}{r['baseline_score']:>10.3f}{r['candidate_score']:>11.3f}{r['drop']:>8.3f}")
+    if len(regressed) > MAX_REGRESSIONS_SHOWN:
+        print(f"  ... {len(regressed) - MAX_REGRESSIONS_SHOWN} more (see show-run)")
 
 
 def _print_projection(p) -> None:

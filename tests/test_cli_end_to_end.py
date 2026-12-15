@@ -137,3 +137,31 @@ def test_no_projection_without_flag(capsys, runs_dir):
     assert "Projected" not in out
     record = json.loads(next(runs_dir.glob("*/*.json")).read_text())
     assert "projection" not in record
+
+
+def test_regressed_case_printed_and_saved(capsys, tmp_path):
+    with open("examples/support_bot_task.json") as f:
+        cases = json.load(f)["eval_cases"]
+    cases[0]["mock_candidate"] = "Sorry, I can't help."
+    path = _write_task(tmp_path, eval_cases=cases, quality_tolerance=1.0)
+    runs = tmp_path / "runs"
+
+    main(["run", path, "--mock", "--runs-dir", str(runs)])
+    out = capsys.readouterr().out
+
+    record = json.loads(next(runs.glob("*/*.json")).read_text())
+    top = record["regressions"][0]
+    assert top["case_id"] == cases[0]["id"]
+    assert "Regressed cases" in out
+    assert f"{top['baseline_score']:.3f}" in out
+    assert f"{top['candidate_score']:.3f}" in out
+
+
+def test_no_regression_message(capsys, runs_dir):
+    # refund_bot escalates to the mid tier, whose mock answers match baseline
+    main(["run", "examples/refund_bot_task.json", "--mock", "--runs-dir", str(runs_dir)])
+    out = capsys.readouterr().out
+
+    assert "No case regressed" in out
+    record = json.loads(next(runs_dir.glob("*/*.json")).read_text())
+    assert record["regressions"] == []

@@ -7,24 +7,40 @@ from typing import Optional
 from tokenpilot.models import GateDecision
 
 
-def _worst_case_drop(baseline, candidate):
-    """Return (case_id, drop) for the case whose score fell the most, pairing
-    baseline and candidate cases by case_id. Duplicate ids are paired in order
-    of appearance (1st with 1st, 2nd with 2nd); unpaired cases are ignored."""
+def _paired_cases(baseline, candidate):
+    """Yield (case_id, baseline_score, candidate_score), pairing cases by
+    case_id. Duplicate ids are paired in order of appearance (1st with 1st,
+    2nd with 2nd); unpaired cases are ignored."""
     cand_by_id = {}
     for cr in candidate.case_results:
         cand_by_id.setdefault(cr.case_id, []).append(cr)
     seen = {}
-    worst = None
     for br in baseline.case_results:
         idx = seen.get(br.case_id, 0)
         seen[br.case_id] = idx + 1
         matches = cand_by_id.get(br.case_id, [])
-        if idx >= len(matches):
-            continue
-        drop = br.score - matches[idx].score
-        if worst is None or drop > worst[1]:
-            worst = (br.case_id, drop)
+        if idx < len(matches):
+            yield br.case_id, br.score, matches[idx].score
+
+
+def regressions(baseline, candidate) -> list:
+    """Return the cases whose score dropped, largest drop first, as dicts with
+    case_id, baseline_score, candidate_score and drop."""
+    found = [
+        {"case_id": cid, "baseline_score": b, "candidate_score": c, "drop": b - c}
+        for cid, b, c in _paired_cases(baseline, candidate)
+        if b - c > 0
+    ]
+    return sorted(found, key=lambda r: r["drop"], reverse=True)
+
+
+def _worst_case_drop(baseline, candidate):
+    """Return (case_id, drop) for the case whose score fell the most (the drop
+    may be zero or negative if nothing regressed), or None if no cases pair."""
+    worst = None
+    for cid, b, c in _paired_cases(baseline, candidate):
+        if worst is None or b - c > worst[1]:
+            worst = (cid, b - c)
     return worst
 
 
