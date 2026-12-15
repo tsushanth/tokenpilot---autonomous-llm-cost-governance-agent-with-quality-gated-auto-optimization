@@ -56,7 +56,12 @@ def save_run(task_name: str, record: dict, runs_dir: Path = DEFAULT_RUNS_DIR) ->
     return run_id, path
 
 
-def list_runs(task_name: str = None, runs_dir: Path = DEFAULT_RUNS_DIR) -> list:
+REQUIRED_RUN_FIELDS = ("run_id", "task_name", "decision")
+
+
+def list_runs(task_name: str = None, runs_dir: Path = DEFAULT_RUNS_DIR, skipped: list = None) -> list:
+    """Return run records. Unreadable or incomplete run files are left out;
+    pass a list as `skipped` to collect their paths so callers can warn."""
     if not runs_dir.exists():
         return []
 
@@ -66,8 +71,16 @@ def list_runs(task_name: str = None, runs_dir: Path = DEFAULT_RUNS_DIR) -> list:
         if not task_dir.is_dir():
             continue
         for run_file in sorted(task_dir.glob("*.json")):
-            with open(run_file) as f:
-                records.append(json.load(f))
+            try:
+                with open(run_file) as f:
+                    record = json.load(f)
+            except (json.JSONDecodeError, UnicodeDecodeError, OSError):
+                record = None
+            if not isinstance(record, dict) or any(k not in record for k in REQUIRED_RUN_FIELDS):
+                if skipped is not None:
+                    skipped.append(run_file)
+                continue
+            records.append(record)
     return records
 
 

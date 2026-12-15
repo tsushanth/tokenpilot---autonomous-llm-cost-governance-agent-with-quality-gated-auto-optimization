@@ -101,6 +101,26 @@ def test_run_is_persisted_and_listable(capsys, runs_dir):
     assert "SHIP" in out
 
 
+def test_list_runs_skips_corrupt_file(capsys, runs_dir):
+    main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir)])
+    capsys.readouterr()
+    (valid_file,) = (runs_dir / "support_bot").glob("*.json")
+    run_id = valid_file.stem
+    corrupt = runs_dir / "support_bot" / "support_bot-corrupt.json"
+    corrupt.write_text('{"run_id": "trunc')
+
+    exit_code = main(["list-runs", "--runs-dir", str(runs_dir)])
+    captured = capsys.readouterr()
+
+    assert exit_code == 0
+    assert run_id in captured.out
+    assert f"Warning: skipped unreadable run file {corrupt}" in captured.err
+    assert "Traceback" not in captured.err
+
+    assert main(["show-run", run_id, "--runs-dir", str(runs_dir)]) == 0
+    assert json.loads(capsys.readouterr().out)["run_id"] == run_id
+
+
 def test_provider_error_exits_2_without_saving(capsys, runs_dir, monkeypatch):
     class FailingProvider:
         def __init__(self, eval_cases):
@@ -183,3 +203,47 @@ def test_metered_provider_counts_judge_calls():
     case = EvalCase(id="c1", input="x", scorer="llm_judge", expected="Paris")
     assert llm_judge("Paris", case, provider=metered) == 0.9
     assert metered.spent_usd == pytest.approx(compute_cost("claude-opus-5", 100, 2))
+
+
+def _run_and_load(capsys, runs_dir, *extra):
+    exit_code = main(["run", "examples/refund_bot_task.json", "--mock", "--runs-dir", str(runs_dir), *extra])
+    out = capsys.readouterr().out
+    (path,) = runs_dir.glob("*/*.json")
+    record = json.loads(path.read_text())
+    record.pop("run_id")
+    report = out.split("\nSaved run")[0]
+    return exit_code, report, record
+
+
+def test_concurrency_matches_default_run(capsys, tmp_path):
+    default = _run_and_load(capsys, tmp_path / "serial")
+    parallel = _run_and_load(capsys, tmp_path / "parallel", "--concurrency", "4")
+
+    assert parallel == default
+
+
+def test_provider_error_with_concurrency_exits_2(capsys, runs_dir, monkeypatch):
+    class FailingProvider:
+        def __init__(self, eval_cases):
+            pass
+
+        def complete(self, model, prompt):
+            raise ProviderError(f"{model}: RateLimitError: slow down")
+
+    monkeypatch.setattr(cli, "MockProvider", FailingProvider)
+    exit_code = main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir),
+                      "--concurrency", "4"])
+
+    err = capsys.readouterr().err
+    assert exit_code == 2
+    assert err.startswith("Error: provider call failed:")
+    assert err.count("\n") == 1
+
+
+def test_concurrency_zero_rejected(capsys, runs_dir, no_providers):
+    with pytest.raises(SystemExit) as exc:
+        main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir),
+              "--concurrency", "0"])
+
+    assert exc.value.code == 2
+    assert "--concurrency" in capsys.readouterr().err
