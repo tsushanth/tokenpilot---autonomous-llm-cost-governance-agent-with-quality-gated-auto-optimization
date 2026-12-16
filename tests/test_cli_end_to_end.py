@@ -159,6 +159,83 @@ def test_no_projection_without_flag(capsys, runs_dir):
     assert "projection" not in record
 
 
+def test_total_spend_printed_and_saved(capsys, runs_dir):
+    exit_code = main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir)])
+    out = capsys.readouterr().out
+
+    assert exit_code == 0
+    assert "Total API spend this run: $" in out
+    record = json.loads(next(runs_dir.glob("*/*.json")).read_text())
+    assert record["spent_usd"] > 0
+    scored = record["baseline"]["total_cost"] + record["candidate"]["total_cost"]
+    assert record["spent_usd"] >= scored - 1e-12
+
+
+def test_max_spend_exceeded_exits_2_without_saving(capsys, runs_dir):
+    exit_code = main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir),
+                      "--max-spend", "0.0000001"])
+
+    err = capsys.readouterr().err
+    assert exit_code == 2
+    assert err.startswith("Error: budget exceeded:")
+    assert "Traceback" not in err
+    assert not runs_dir.exists() or not any(runs_dir.iterdir())
+
+
+@pytest.mark.parametrize("concurrency", ["1", "2", "4"])
+def test_max_spend_exceeded_with_concurrency_exits_2_without_saving(capsys, runs_dir, concurrency):
+    exit_code = main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir),
+                      "--max-spend", "0.0000001", "--concurrency", concurrency])
+
+    err = capsys.readouterr().err
+    assert exit_code == 2
+    assert err.startswith("Error: budget exceeded:")
+    assert "Traceback" not in err
+    assert not runs_dir.exists() or not any(runs_dir.iterdir())
+
+
+@pytest.mark.parametrize("concurrency", [1, 4])
+def test_budget_exceeded_on_judge_call_propagates_from_run_eval_set(concurrency):
+    from tokenpilot.evaluator import run_eval_set
+    from tokenpilot.models import EvalCase
+    from tokenpilot.providers import CHEAP_MODEL, BudgetExceeded, Completion, MeteredProvider, compute_cost
+
+    class FakeReal:
+        def complete(self, model, prompt):
+            return Completion(text="0.9", input_tokens=100, output_tokens=2)
+
+    # Cap is below a single (opus) judge call, so the budget trips inside
+    # llm_judge; it must not be swallowed as a per-case score or failure.
+    cases = [EvalCase(id=f"c{i}", input="x", scorer="llm_judge", expected="y") for i in range(8)]
+    metered = MeteredProvider(FakeReal(), max_spend=compute_cost("claude-opus-5", 100, 2) / 2)
+
+    with pytest.raises(BudgetExceeded):
+        run_eval_set(metered, CHEAP_MODEL, "{input}", cases, concurrency=concurrency)
+
+
+def test_generous_max_spend_does_not_change_outcome(capsys, runs_dir):
+    exit_code = main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir),
+                      "--max-spend", "100"])
+
+    assert exit_code == 0
+    assert "Gate: SHIP" in capsys.readouterr().out
+
+
+def test_metered_provider_counts_judge_calls():
+    from tokenpilot.models import EvalCase
+    from tokenpilot.providers import Completion, MeteredProvider, compute_cost
+    from tokenpilot.scoring import llm_judge
+
+    class FakeReal:
+        def complete(self, model, prompt):
+            return Completion(text="0.9", input_tokens=100, output_tokens=2)
+
+    metered = MeteredProvider(FakeReal())
+    case = EvalCase(id="c1", input="x", scorer="llm_judge", expected="Paris")
+    assert llm_judge("Paris", case, provider=metered) == 0.9
+    assert metered.spent_usd == pytest.approx(compute_cost("claude-opus-5", 100, 2))
+
+
 def _run_and_load(capsys, runs_dir, *extra):
     exit_code = main(["run", "examples/refund_bot_task.json", "--mock", "--runs-dir", str(runs_dir), *extra])
     out = capsys.readouterr().out
