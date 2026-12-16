@@ -45,13 +45,15 @@ def cmd_run(args) -> int:
         provider = AnthropicProvider(api_key=args.api_key)
 
     try:
-        baseline = run_eval_set(provider, task.baseline_model, task.prompt_template, task.eval_cases)
+        baseline = run_eval_set(provider, task.baseline_model, task.prompt_template, task.eval_cases,
+                                concurrency=args.concurrency)
         # Cheap-first escalation: try each cheaper model in order, stop at the
         # first one the gate ships. If none ships, the last attempt is reported.
         specs = optimizer.generate_candidates(task) or [optimizer.generate_candidate(task)]
         attempts = []
         for spec in specs:
-            candidate = run_eval_set(provider, spec["model"], spec["prompt_template"], task.eval_cases)
+            candidate = run_eval_set(provider, spec["model"], spec["prompt_template"], task.eval_cases,
+                                     concurrency=args.concurrency)
             decision = gate.decide(baseline, candidate, task.quality_tolerance, task.max_case_drop)
             print(f"Attempt: {candidate.model} quality={candidate.avg_quality:.3f} -> {'SHIP' if decision.ship else 'REJECT'}")
             attempts.append({"model": candidate.model, "avg_quality": candidate.avg_quality, "ship": decision.ship})
@@ -128,8 +130,21 @@ def _print_projection(p) -> None:
     print(f"  monthly savings: ${p['monthly_savings']:,.2f}")
 
 
+def _positive_int(value: str) -> int:
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid int value: {value!r}")
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {n}")
+    return n
+
+
 def cmd_list_runs(args) -> int:
-    records = store.list_runs(task_name=args.task_name, runs_dir=args.runs_dir)
+    skipped = []
+    records = store.list_runs(task_name=args.task_name, runs_dir=args.runs_dir, skipped=skipped)
+    for path in skipped:
+        print(f"Warning: skipped unreadable run file {path}", file=sys.stderr)
     if not records:
         print("No runs found.")
         return 0
@@ -171,6 +186,10 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument(
         "--monthly-calls", type=int, default=None, metavar="N",
         help="Project monthly cost/savings for N calls (estimate from eval-set average)",
+    )
+    run_p.add_argument(
+        "--concurrency", type=_positive_int, default=1, metavar="N",
+        help="Evaluate up to N cases in parallel (default 1; higher values may hit rate limits sooner)",
     )
     run_p.set_defaults(func=cmd_run)
 
