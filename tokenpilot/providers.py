@@ -4,6 +4,8 @@ Both implement the same tiny protocol: complete(model, prompt) -> Completion.
 This is what lets optimizer/evaluator/gate stay provider-agnostic.
 """
 
+import math
+import threading
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -102,3 +104,39 @@ class AnthropicProvider:
             input_tokens=response.usage.input_tokens,
             output_tokens=response.usage.output_tokens,
         )
+
+
+class BudgetExceeded(ProviderError):
+    """Raised by MeteredProvider once cumulative spend passes max_spend."""
+
+
+class MeteredProvider:
+    """Wraps any provider and totals the USD cost of every call made through it,
+    including llm_judge calls. If max_spend is set, raises BudgetExceeded after
+    the call that pushes spent_usd over the cap (so a run can overshoot by one
+    call)."""
+
+    def __init__(self, inner, max_spend=None):
+        self.inner = inner
+        self.max_spend = max_spend
+        # Per-call costs, summed with fsum so the total is exact and independent
+        # of call order (calls may come from worker threads with --concurrency).
+        self._costs = []
+        self._lock = threading.Lock()
+
+    @property
+    def spent_usd(self) -> float:
+        with self._lock:
+            return math.fsum(self._costs)
+
+    def complete(self, model: str, prompt: str) -> Completion:
+        completion = self.inner.complete(model, prompt)
+        cost = compute_cost(model, completion.input_tokens, completion.output_tokens)
+        with self._lock:
+            self._costs.append(cost)
+            spent = math.fsum(self._costs)
+        if self.max_spend is not None and spent > self.max_spend:
+            raise BudgetExceeded(
+                f"spent ${spent:.6f}, over the --max-spend cap of ${self.max_spend:.6f}"
+            )
+        return completion
