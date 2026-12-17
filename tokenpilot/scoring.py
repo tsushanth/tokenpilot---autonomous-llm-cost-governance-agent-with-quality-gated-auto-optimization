@@ -34,7 +34,7 @@ def llm_judge(output: str, case, provider=None) -> float:
     otherwise, since there is nothing deterministic to fall back on."""
     from tokenpilot.providers import MockProvider
 
-    if provider is None or isinstance(provider, MockProvider):
+    if provider is None or isinstance(getattr(provider, "inner", provider), MockProvider):
         raise RuntimeError(
             "llm_judge requires a real API key (AnthropicProvider); "
             "it has no meaning under --mock."
