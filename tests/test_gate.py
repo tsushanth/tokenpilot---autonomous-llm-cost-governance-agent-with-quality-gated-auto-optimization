@@ -1,6 +1,6 @@
 import pytest
 
-from tokenpilot.gate import decide, project_monthly
+from tokenpilot.gate import decide, project_monthly, regressions
 from tokenpilot.models import CaseResult, RunResult
 
 
@@ -77,6 +77,25 @@ def test_duplicate_case_ids_pair_in_order_of_appearance():
     candidate = _cases_run([("a", 1.0), ("a", 0.0)], 0.2)
 
     assert decide(baseline, candidate, tolerance=0.1, max_case_drop=0.5).ship is True
+
+
+def test_regressions_lists_dropped_cases_largest_first():
+    baseline = _cases_run([("a", 1.0), ("b", 0.5), ("c", 0.8)], 1.0)
+    candidate = _cases_run([("a", 0.9), ("b", 0.6), ("c", 0.2)], 0.2)
+
+    result = regressions(baseline, candidate)
+
+    assert [r["case_id"] for r in result] == ["c", "a"]
+    assert result[0]["baseline_score"] == 0.8
+    assert result[0]["candidate_score"] == 0.2
+    assert result[0]["drop"] == pytest.approx(0.6)
+
+
+def test_regressions_empty_when_nothing_dropped():
+    baseline = _cases_run([("a", 0.5)], 1.0)
+    candidate = _cases_run([("a", 0.5)], 0.2)
+
+    assert regressions(baseline, candidate) == []
 
 def test_rejects_when_candidate_costs_same_as_baseline():
     baseline = _run(0.90, 1.00)
