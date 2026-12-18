@@ -187,6 +187,28 @@ def test_json_summary_exit_code_matches_text_mode(capsys, runs_dir):
         assert "projection" not in summary
 
 
+def test_json_stdout_is_only_the_summary_with_all_options(capsys, runs_dir):
+    # Every human-readable line must stay off stdout so CI can json.loads it.
+    exit_code = main(["run", "examples/refund_bot_task.json", "--mock", "--runs-dir", str(runs_dir),
+                      "--json", "--monthly-calls", "1000", "--max-spend", "100", "--concurrency", "2"])
+    captured = capsys.readouterr()
+
+    assert len(captured.out.strip().splitlines()) == 1
+    summary = json.loads(captured.out)
+    assert exit_code == (0 if summary["ship"] else 1)
+    assert summary["spent_usd"] > 0
+
+
+def test_json_budget_exceeded_keeps_stdout_empty(capsys, runs_dir):
+    exit_code = main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir),
+                      "--json", "--max-spend", "0.0000001"])
+    captured = capsys.readouterr()
+
+    assert exit_code == 2
+    assert captured.out == ""
+    assert captured.err.startswith("Error: budget exceeded:")
+
+
 def test_total_spend_printed_and_saved(capsys, runs_dir):
     exit_code = main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir)])
     out = capsys.readouterr().out
