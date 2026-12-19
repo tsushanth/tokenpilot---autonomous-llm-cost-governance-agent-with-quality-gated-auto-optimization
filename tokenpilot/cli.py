@@ -62,7 +62,8 @@ def cmd_run(args) -> int:
             candidate = run_eval_set(provider, spec["model"], spec["prompt_template"], task.eval_cases,
                                      concurrency=args.concurrency)
             decision = gate.decide(baseline, candidate, task.quality_tolerance, task.max_case_drop)
-            print(f"Attempt: {candidate.model} quality={candidate.avg_quality:.3f} -> {'SHIP' if decision.ship else 'REJECT'}")
+            if not args.json:
+                print(f"Attempt: {candidate.model} quality={candidate.avg_quality:.3f} -> {'SHIP' if decision.ship else 'REJECT'}")
             attempts.append({"model": candidate.model, "avg_quality": candidate.avg_quality, "ship": decision.ship})
             if decision.ship:
                 break
@@ -73,11 +74,12 @@ def cmd_run(args) -> int:
         msg = " ".join(str(e).split())  # keep it to a single line
         print(f"Error: provider call failed: {msg}", file=sys.stderr)
         return 2
-    print()
 
-    _print_report(task, baseline, candidate, decision)
     regressed = gate.regressions(baseline, candidate)
-    _print_regressions(regressed)
+    if not args.json:
+        print()
+        _print_report(task, baseline, candidate, decision)
+        _print_regressions(regressed)
 
     record = {
         "baseline": asdict(baseline),
@@ -89,13 +91,33 @@ def cmd_run(args) -> int:
     }
     if args.monthly_calls is not None and task.eval_cases:
         projection = gate.project_monthly(decision, len(task.eval_cases), args.monthly_calls)
-        _print_projection(projection)
+        if not args.json:
+            _print_projection(projection)
         record["projection"] = projection
 
-    print(f"\nTotal API spend this run: ${provider.spent_usd:.6f}")
+    if not args.json:
+        print(f"\nTotal API spend this run: ${provider.spent_usd:.6f}")
 
     run_id, path = store.save_run(task.name, record, runs_dir=args.runs_dir)
-    print(f"\nSaved run {run_id} -> {path}")
+    if args.json:
+        summary = {
+            "run_id": run_id,
+            "task_name": task.name,
+            "ship": decision.ship,
+            "reason": decision.reason,
+            "baseline": {"model": baseline.model, "quality": baseline.avg_quality, "cost": baseline.total_cost},
+            "candidate": {"model": candidate.model, "quality": candidate.avg_quality, "cost": candidate.total_cost},
+            "savings": decision.savings,
+            "savings_pct": decision.savings_pct,
+            "attempts": attempts,
+            "regressions": regressed,
+            "spent_usd": provider.spent_usd,
+        }
+        if "projection" in record:
+            summary["projection"] = record["projection"]
+        print(json.dumps(summary, default=store._json_default))
+    else:
+        print(f"\nSaved run {run_id} -> {path}")
 
     return 0 if decision.ship else 1
 
@@ -199,6 +221,10 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument(
         "--monthly-calls", type=int, default=None, metavar="N",
         help="Project monthly cost/savings for N calls (estimate from eval-set average)",
+    )
+    run_p.add_argument(
+        "--json", action="store_true",
+        help="Print a single machine-readable JSON summary to stdout instead of the text report",
     )
     run_p.add_argument(
         "--max-spend", type=float, default=None, metavar="USD",

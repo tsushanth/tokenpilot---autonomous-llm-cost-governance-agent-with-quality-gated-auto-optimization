@@ -159,6 +159,88 @@ def test_no_projection_without_flag(capsys, runs_dir):
     assert "projection" not in record
 
 
+def test_json_summary_ship(capsys, runs_dir):
+    exit_code = main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir),
+                      "--json", "--monthly-calls", "1000"])
+    out = capsys.readouterr().out
+
+    summary = json.loads(out)
+    assert exit_code == 0
+    assert summary["ship"] is True
+    assert summary["task_name"] == "support_bot"
+    assert summary["projection"]["monthly_calls"] == 1000
+    saved = json.loads(next(runs_dir.glob("*/*.json")).read_text())
+    assert summary["run_id"] == saved["run_id"]
+    assert summary["savings"] == saved["decision"]["savings"]
+    assert summary["attempts"] == saved["attempts"]
+
+
+def test_json_summary_exit_code_matches_text_mode(capsys, runs_dir):
+    for path in ["examples/support_bot_task.json", "examples/refund_bot_task.json"]:
+        text_code = main(["run", path, "--mock", "--runs-dir", str(runs_dir)])
+        text_out = capsys.readouterr().out
+        assert "Saved run" in text_out
+        json_code = main(["run", path, "--mock", "--runs-dir", str(runs_dir), "--json"])
+        summary = json.loads(capsys.readouterr().out)
+        assert json_code == text_code
+        assert summary["ship"] == (text_code == 0)
+        assert "projection" not in summary
+
+
+def test_json_stdout_is_only_the_summary_with_all_options(capsys, runs_dir):
+    # Every human-readable line must stay off stdout so CI can json.loads it.
+    exit_code = main(["run", "examples/refund_bot_task.json", "--mock", "--runs-dir", str(runs_dir),
+                      "--json", "--monthly-calls", "1000", "--max-spend", "100", "--concurrency", "2"])
+    captured = capsys.readouterr()
+
+    assert len(captured.out.strip().splitlines()) == 1
+    summary = json.loads(captured.out)
+    assert exit_code == (0 if summary["ship"] else 1)
+    assert summary["spent_usd"] > 0
+
+
+def test_json_budget_exceeded_keeps_stdout_empty(capsys, runs_dir):
+    exit_code = main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir),
+                      "--json", "--max-spend", "0.0000001"])
+    captured = capsys.readouterr()
+
+    assert exit_code == 2
+    assert captured.out == ""
+    assert captured.err.startswith("Error: budget exceeded:")
+
+
+def test_json_provider_failure_keeps_stdout_empty(capsys, runs_dir, monkeypatch):
+    class FailingProvider:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def complete(self, model, prompt):
+            raise ProviderError(f"{model}: RateLimitError: slow down")
+
+    monkeypatch.setattr(cli, "MockProvider", FailingProvider)
+    exit_code = main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir), "--json"])
+    captured = capsys.readouterr()
+
+    assert exit_code == 2
+    assert captured.out == ""
+    assert captured.err.startswith("Error: provider call failed:")
+
+
+def test_json_summary_lists_regressions(capsys, tmp_path):
+    with open("examples/support_bot_task.json") as f:
+        cases = json.load(f)["eval_cases"]
+    cases[0]["mock_candidate"] = "Sorry, I can't help."
+    path = _write_task(tmp_path, eval_cases=cases, quality_tolerance=1.0, max_case_drop=None)
+    runs = tmp_path / "runs"
+
+    main(["run", path, "--mock", "--runs-dir", str(runs), "--json"])
+    summary = json.loads(capsys.readouterr().out)
+
+    record = json.loads(next(runs.glob("*/*.json")).read_text())
+    assert summary["regressions"] == record["regressions"]
+    assert summary["regressions"][0]["case_id"] == cases[0]["id"]
+
+
 def test_regressed_case_printed_and_saved(capsys, tmp_path):
     with open("examples/support_bot_task.json") as f:
         cases = json.load(f)["eval_cases"]
