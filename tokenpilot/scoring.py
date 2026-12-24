@@ -47,7 +47,10 @@ def llm_judge(output: str, case, provider=None) -> float:
         "Rate how well the candidate matches the reference on a 0.0-1.0 scale. "
         "Reply with only the number."
     )
-    completion = provider.complete("claude-opus-5", judge_prompt)
+    from tokenpilot.models import DEFAULT_JUDGE_MODEL
+
+    judge_model = case.scorer_args.get("judge_model", DEFAULT_JUDGE_MODEL)
+    completion = provider.complete(judge_model, judge_prompt)
     match = re.search(r"\d+(\.\d+)?", completion.text)
     if not match:
         return 0.0

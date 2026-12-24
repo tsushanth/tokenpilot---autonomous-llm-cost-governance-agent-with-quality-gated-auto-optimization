@@ -101,6 +101,11 @@ of canned mock text. Requires the `anthropic` package (`pip install -e .`).
 `mock_baseline` / `mock_candidate` are only used under `--mock`; they're
 ignored (and unnecessary) when running against a real API key.
 
+`judge_model` (optional, default `claude-opus-5`) picks the model that grades
+`llm_judge` cases, e.g. `"judge_model": "claude-sonnet-5"` for cheaper
+grading. Judge calls count toward the run's spend. It must be a model from
+the price table. A weaker judge may score less consistently.
+
 ## Running the tests
 
 ```bash

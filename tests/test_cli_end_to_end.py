@@ -53,6 +53,49 @@ def test_unknown_scorer_exits_2(capsys, tmp_path, no_providers):
     assert "exact_match" in err
 
 
+def test_unknown_judge_model_exits_2(capsys, tmp_path, no_providers):
+    path = _write_task(tmp_path, judge_model="gpt-judge")
+
+    exit_code = main(["run", path, "--mock", "--runs-dir", str(tmp_path / "runs")])
+
+    err = capsys.readouterr().err
+    assert exit_code == 2
+    assert "unknown judge_model 'gpt-judge'" in err
+    assert "claude-sonnet-5" in err
+
+
+def _judge_task(**extra):
+    from tokenpilot.models import Task
+
+    case = {"id": "c1", "input": "x", "scorer": "llm_judge", "expected": "Paris"}
+    return Task.from_dict({"name": "t", "baseline_model": "claude-opus-5", "prompt_template": "{input}",
+                           "quality_tolerance": 0.1, "eval_cases": [case], **extra})
+
+
+@pytest.mark.parametrize("extra, expected_model", [
+    ({"judge_model": "claude-sonnet-5"}, "claude-sonnet-5"),
+    ({}, "claude-opus-5"),
+])
+def test_llm_judge_uses_task_judge_model(extra, expected_model):
+    from tokenpilot.providers import Completion, MeteredProvider, compute_cost
+    from tokenpilot.scoring import score
+    from tokenpilot.store import validate_task
+
+    calls = []
+
+    class FakeReal:
+        def complete(self, model, prompt):
+            calls.append(model)
+            return Completion(text="0.8", input_tokens=100, output_tokens=2)
+
+    task = _judge_task(**extra)
+    assert validate_task(task) == []
+    metered = MeteredProvider(FakeReal())
+    assert score("Paris", task.eval_cases[0], provider=metered) == 0.8
+    assert calls == [expected_model]
+    assert metered.spent_usd == pytest.approx(compute_cost(expected_model, 100, 2))
+
+
 def test_missing_field_names_the_field(capsys, tmp_path, no_providers):
     path = _write_task(tmp_path, prompt_template=None)
 

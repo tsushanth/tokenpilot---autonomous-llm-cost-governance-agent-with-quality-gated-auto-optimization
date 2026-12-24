@@ -3,6 +3,8 @@
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+DEFAULT_JUDGE_MODEL = "claude-opus-5"
+
 
 @dataclass
 class EvalCase:
@@ -38,6 +40,15 @@ class Task:
     eval_cases: list
     # Optional per-case limit: reject if any single case's score drops more than this.
     max_case_drop: Optional[float] = None
+    # Model that grades llm_judge cases.
+    judge_model: str = DEFAULT_JUDGE_MODEL
+
+    def __post_init__(self):
+        # Hand the judge model to llm_judge cases through scorer_args, unless a
+        # case already sets its own.
+        for case in self.eval_cases:
+            if case.scorer == "llm_judge" and "judge_model" not in case.scorer_args:
+                case.scorer_args = {**case.scorer_args, "judge_model": self.judge_model}
 
     @staticmethod
     def from_dict(d: dict) -> "Task":
@@ -48,6 +59,7 @@ class Task:
             quality_tolerance=d["quality_tolerance"],
             eval_cases=[EvalCase.from_dict(c) for c in d["eval_cases"]],
             max_case_drop=d.get("max_case_drop"),
+            judge_model=d.get("judge_model", DEFAULT_JUDGE_MODEL),
         )
 
 

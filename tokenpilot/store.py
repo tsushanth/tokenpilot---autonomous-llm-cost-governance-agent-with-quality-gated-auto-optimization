@@ -27,6 +27,11 @@ def validate_task(task: Task) -> list:
             f"unknown baseline_model {task.baseline_model!r}; "
             f"known models: {', '.join(sorted(PRICE_TABLE))}"
         )
+    if task.judge_model not in PRICE_TABLE:
+        errors.append(
+            f"unknown judge_model {task.judge_model!r}; "
+            f"known models: {', '.join(sorted(PRICE_TABLE))}"
+        )
     if not task.eval_cases:
         errors.append("eval_cases is empty; add at least one eval case")
     for case in task.eval_cases:
