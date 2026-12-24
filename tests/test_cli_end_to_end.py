@@ -19,6 +19,46 @@ def _write_task(tmp_path, **overrides):
     return str(path)
 
 
+SMALL_SET_WARNING = "Warning: only "
+
+
+def _errors(err):
+    # The example tasks are below MIN_RECOMMENDED_CASES; drop that warning.
+    return "".join(line for line in err.splitlines(keepends=True) if not line.startswith(SMALL_SET_WARNING))
+
+
+def _cases(n):
+    with open("examples/support_bot_task.json") as f:
+        cases = json.load(f)["eval_cases"]
+    return [dict(cases[i % len(cases)], id=f"case-{i}") for i in range(n)]
+
+
+def test_small_eval_set_warns_once_and_flags_json(capsys, tmp_path):
+    path = _write_task(tmp_path, eval_cases=_cases(cli.MIN_RECOMMENDED_CASES - 1))
+
+    exit_code = main(["run", path, "--mock", "--runs-dir", str(tmp_path / "runs"), "--json"])
+    captured = capsys.readouterr()
+
+    assert captured.err.count(SMALL_SET_WARNING) == 1
+    assert "noisy" in captured.err
+    assert len(captured.out.strip().splitlines()) == 1
+    summary = json.loads(captured.out)
+    assert summary["small_eval_set"] is True
+    assert exit_code == (0 if summary["ship"] else 1)
+
+
+def test_large_eval_set_does_not_warn(capsys, tmp_path):
+    path = _write_task(tmp_path, eval_cases=_cases(cli.MIN_RECOMMENDED_CASES))
+
+    exit_code = main(["run", path, "--mock", "--runs-dir", str(tmp_path / "runs"), "--json"])
+    captured = capsys.readouterr()
+
+    assert SMALL_SET_WARNING not in captured.err
+    summary = json.loads(captured.out)
+    assert summary["small_eval_set"] is False
+    assert exit_code == (0 if summary["ship"] else 1)
+
+
 @pytest.fixture
 def no_providers(monkeypatch):
     def fail(*args, **kwargs):
@@ -134,8 +174,8 @@ def test_provider_error_exits_2_without_saving(capsys, runs_dir, monkeypatch):
 
     err = capsys.readouterr().err
     assert exit_code == 2
-    assert err.startswith("Error: provider call failed:")
-    assert err.count("\n") == 1
+    assert _errors(err).startswith("Error: provider call failed:")
+    assert _errors(err).count("\n") == 1
     assert not runs_dir.exists() or not any(runs_dir.iterdir())
 
 
@@ -206,7 +246,7 @@ def test_json_budget_exceeded_keeps_stdout_empty(capsys, runs_dir):
 
     assert exit_code == 2
     assert captured.out == ""
-    assert captured.err.startswith("Error: budget exceeded:")
+    assert _errors(captured.err).startswith("Error: budget exceeded:")
 
 
 def test_json_provider_failure_keeps_stdout_empty(capsys, runs_dir, monkeypatch):
@@ -223,7 +263,7 @@ def test_json_provider_failure_keeps_stdout_empty(capsys, runs_dir, monkeypatch)
 
     assert exit_code == 2
     assert captured.out == ""
-    assert captured.err.startswith("Error: provider call failed:")
+    assert _errors(captured.err).startswith("Error: provider call failed:")
 
 
 def test_json_summary_lists_regressions(capsys, tmp_path):
@@ -291,7 +331,7 @@ def test_max_spend_exceeded_exits_2_without_saving(capsys, runs_dir):
 
     err = capsys.readouterr().err
     assert exit_code == 2
-    assert err.startswith("Error: budget exceeded:")
+    assert _errors(err).startswith("Error: budget exceeded:")
     assert "Traceback" not in err
     assert not runs_dir.exists() or not any(runs_dir.iterdir())
 
@@ -303,7 +343,7 @@ def test_max_spend_exceeded_with_concurrency_exits_2_without_saving(capsys, runs
 
     err = capsys.readouterr().err
     assert exit_code == 2
-    assert err.startswith("Error: budget exceeded:")
+    assert _errors(err).startswith("Error: budget exceeded:")
     assert "Traceback" not in err
     assert not runs_dir.exists() or not any(runs_dir.iterdir())
 
@@ -381,8 +421,8 @@ def test_provider_error_with_concurrency_exits_2(capsys, runs_dir, monkeypatch):
 
     err = capsys.readouterr().err
     assert exit_code == 2
-    assert err.startswith("Error: provider call failed:")
-    assert err.count("\n") == 1
+    assert _errors(err).startswith("Error: provider call failed:")
+    assert _errors(err).count("\n") == 1
 
 
 def test_concurrency_zero_rejected(capsys, runs_dir, no_providers):
