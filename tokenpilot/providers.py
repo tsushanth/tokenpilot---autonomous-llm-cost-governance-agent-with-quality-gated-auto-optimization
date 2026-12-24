@@ -37,6 +37,8 @@ class Completion:
     text: str
     input_tokens: int
     output_tokens: int
+    # True when the model stopped because it hit max_tokens (output cut off).
+    truncated: bool = False
 
 
 class ProviderError(Exception):
@@ -103,6 +105,7 @@ class AnthropicProvider:
             text=text,
             input_tokens=response.usage.input_tokens,
             output_tokens=response.usage.output_tokens,
+            truncated=getattr(response, "stop_reason", None) == "max_tokens",
         )
 
 
