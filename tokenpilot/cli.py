@@ -87,9 +87,10 @@ def cmd_run(args) -> int:
         return 2
 
     regressed = gate.regressions(baseline, candidate)
+    input_tokens = _input_token_totals(baseline, candidate)
     if not args.json:
         print()
-        _print_report(task, baseline, candidate, decision)
+        _print_report(task, baseline, candidate, decision, input_tokens)
         _print_regressions(regressed)
 
     truncated = {
@@ -152,6 +153,7 @@ def cmd_run(args) -> int:
             "attempts": attempts,
             "regressions": regressed,
             "truncated_cases": truncated,
+            "input_tokens": input_tokens,
             "spent_usd": provider.spent_usd,
             "small_eval_set": small_eval_set,
         }
@@ -170,11 +172,23 @@ def cmd_run(args) -> int:
     return 0 if decision.ship else 1
 
 
-def _print_report(task, baseline, candidate, decision) -> None:
+def _input_token_totals(baseline, candidate) -> dict:
+    b = sum(r.input_tokens for r in baseline.case_results)
+    c = sum(r.input_tokens for r in candidate.case_results)
+    pct = (b - c) / b * 100 if b else 0.0
+    return {"baseline": b, "candidate": c, "reduction_pct": pct}
+
+
+def _print_report(task, baseline, candidate, decision, input_tokens=None) -> None:
     print(f"Task: {task.name}")
     print(f"{'':12}{'model':<28}{'quality':>10}{'cost ($)':>12}")
     print(f"{'baseline':12}{baseline.model:<28}{baseline.avg_quality:>10.3f}{baseline.total_cost:>12.6f}")
     print(f"{'candidate':12}{candidate.model:<28}{candidate.avg_quality:>10.3f}{candidate.total_cost:>12.6f}")
+    if input_tokens is not None:
+        print(
+            f"Input tokens (as reported by provider): baseline {input_tokens['baseline']:,}, "
+            f"candidate {input_tokens['candidate']:,} ({input_tokens['reduction_pct']:.1f}% reduction)"
+        )
     print()
     verdict = "SHIP" if decision.ship else "REJECT"
     print(f"Gate: {verdict}")

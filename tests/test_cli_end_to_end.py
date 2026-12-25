@@ -235,6 +235,30 @@ def test_json_summary_ship(capsys, runs_dir):
     assert summary["attempts"] == saved["attempts"]
 
 
+def _saved_input_tokens(runs_dir):
+    saved = json.loads(next(runs_dir.glob("*/*.json")).read_text())
+    return tuple(sum(r["input_tokens"] for r in saved[k]["case_results"]) for k in ("baseline", "candidate"))
+
+
+def test_input_token_reduction_in_text_report(capsys, runs_dir):
+    main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir)])
+    out = capsys.readouterr().out
+
+    b, c = _saved_input_tokens(runs_dir)
+    assert c < b  # mock counts words, so prompt compression shows up
+    pct = (b - c) / b * 100
+    assert (f"Input tokens (as reported by provider): baseline {b:,}, "
+            f"candidate {c:,} ({pct:.1f}% reduction)") in out
+
+
+def test_input_token_totals_in_json_summary(capsys, runs_dir):
+    main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir), "--json"])
+    summary = json.loads(capsys.readouterr().out)
+
+    b, c = _saved_input_tokens(runs_dir)
+    assert summary["input_tokens"] == {"baseline": b, "candidate": c, "reduction_pct": pytest.approx((b - c) / b * 100)}
+
+
 def test_json_summary_exit_code_matches_text_mode(capsys, runs_dir):
     for path in ["examples/support_bot_task.json", "examples/refund_bot_task.json"]:
         text_code = main(["run", path, "--mock", "--runs-dir", str(runs_dir)])
