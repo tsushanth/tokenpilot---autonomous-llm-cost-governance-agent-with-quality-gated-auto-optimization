@@ -259,6 +259,70 @@ def test_json_stdout_is_only_the_summary_with_all_options(capsys, runs_dir):
     assert summary["spent_usd"] > 0
 
 
+def test_write_config_on_ship(capsys, runs_dir, tmp_path):
+    out_path = tmp_path / "out.json"
+    out_path.write_text("stale")  # existing file is overwritten
+    exit_code = main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir),
+                      "--write-config", str(out_path)])
+
+    assert exit_code == 0
+    assert f"Wrote deploy config -> {out_path}" in capsys.readouterr().out
+    config = json.loads(out_path.read_text())
+    record = json.loads(next(runs_dir.glob("*/*.json")).read_text())
+    assert config == {
+        "task_name": "support_bot",
+        "model": record["candidate"]["model"],
+        "prompt_template": record["candidate"]["prompt_template"],
+        "run_id": record["run_id"],
+        "savings_pct": record["decision"]["savings_pct"],
+        "quality_drop": record["decision"]["quality_drop"],
+    }
+
+
+def test_write_config_json_mode_prints_one_object(capsys, runs_dir, tmp_path):
+    out_path = tmp_path / "out.json"
+    exit_code = main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir),
+                      "--json", "--write-config", str(out_path)])
+    captured = capsys.readouterr()
+
+    assert exit_code == 0
+    assert len(captured.out.strip().splitlines()) == 1
+    summary = json.loads(captured.out)
+    assert summary["config_written"] == str(out_path)
+    assert json.loads(out_path.read_text())["run_id"] == summary["run_id"]
+
+
+def _rejecting_task(tmp_path):
+    # Mid-tier baseline leaves only the cheap tier as a candidate; make it fail.
+    with open("examples/support_bot_task.json") as f:
+        cases = json.load(f)["eval_cases"]
+    for case in cases:
+        case["mock_candidate"] = "Sorry, I can't help."
+    return _write_task(tmp_path, eval_cases=cases, baseline_model="claude-sonnet-5", quality_tolerance=0.0)
+
+
+@pytest.mark.parametrize("json_mode", [False, True])
+def test_write_config_not_created_on_reject(capsys, runs_dir, tmp_path, json_mode):
+    out_path = tmp_path / "out.json"
+    args = ["run", _rejecting_task(tmp_path), "--mock", "--runs-dir", str(runs_dir),
+            "--write-config", str(out_path)]
+    exit_code = main(args + (["--json"] if json_mode else []))
+    out = capsys.readouterr().out
+
+    assert exit_code == 1
+    assert not out_path.exists()
+    if json_mode:
+        assert len(out.strip().splitlines()) == 1
+        assert json.loads(out)["config_written"] is None
+    else:
+        assert "no deploy config written" in out
+
+
+def test_no_config_key_without_write_config(capsys, runs_dir):
+    main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir), "--json"])
+    assert "config_written" not in json.loads(capsys.readouterr().out)
+
+
 def test_json_budget_exceeded_keeps_stdout_empty(capsys, runs_dir):
     exit_code = main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir),
                       "--json", "--max-spend", "0.0000001"])
