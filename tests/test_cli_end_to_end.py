@@ -64,6 +64,22 @@ def test_unknown_judge_model_exits_2(capsys, tmp_path, no_providers):
     assert "claude-sonnet-5" in err
 
 
+def test_unknown_case_judge_model_exits_2(capsys, tmp_path, no_providers):
+    with open("examples/support_bot_task.json") as f:
+        cases = json.load(f)["eval_cases"]
+    cases[0]["scorer"] = "llm_judge"
+    cases[0]["scorer_args"] = {"judge_model": "claude-opsu-5"}
+    path = _write_task(tmp_path, eval_cases=cases)
+
+    exit_code = main(["run", path, "--mock", "--runs-dir", str(tmp_path / "runs")])
+
+    err = capsys.readouterr().err
+    assert exit_code == 2
+    assert f"eval case {cases[0]['id']!r} uses unknown judge_model 'claude-opsu-5'" in err
+    assert "claude-sonnet-5" in err
+    assert "Traceback" not in err
+
+
 def _judge_task(**extra):
     from tokenpilot.models import Task
 

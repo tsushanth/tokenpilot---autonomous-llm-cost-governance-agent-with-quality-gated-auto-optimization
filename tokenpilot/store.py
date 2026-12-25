@@ -40,6 +40,14 @@ def validate_task(task: Task) -> list:
                 f"eval case {case.id!r} uses unknown scorer {case.scorer!r}; "
                 f"known scorers: {', '.join(sorted(SCORERS))}"
             )
+        if case.scorer == "llm_judge":
+            case_judge = case.scorer_args.get("judge_model", task.judge_model)
+            # A case inheriting an unknown task.judge_model is already reported above.
+            if case_judge not in PRICE_TABLE and case_judge != task.judge_model:
+                errors.append(
+                    f"eval case {case.id!r} uses unknown judge_model {case_judge!r}; "
+                    f"known models: {', '.join(sorted(PRICE_TABLE))}"
+                )
     tol = task.quality_tolerance
     if isinstance(tol, bool) or not isinstance(tol, (int, float)) or not 0 <= tol <= 1:
         errors.append(f"quality_tolerance must be a number between 0 and 1, got {tol!r}")
