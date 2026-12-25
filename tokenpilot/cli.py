@@ -210,12 +210,15 @@ def cmd_list_runs(args) -> int:
         print("No runs found.")
         return 0
 
-    print(f"{'run_id':<45}{'task':<16}{'gate':<8}{'savings %':>10}")
+    print(f"{'run_id':<45}{'task':<16}{'candidate':<28}{'gate':<8}{'savings %':>10}")
     for record in records:
         decision = record["decision"]
         verdict = "SHIP" if decision["ship"] else "REJECT"
+        candidate = record.get("candidate")
+        model = (candidate.get("model") if isinstance(candidate, dict) else None) or "-"
         print(
-            f"{record['run_id']:<45}{record['task_name']:<16}{verdict:<8}{decision['savings_pct']:>9.1f}%"
+            f"{record['run_id']:<45}{record['task_name']:<16}{str(model):<28}{verdict:<8}"
+            f"{decision['savings_pct']:>9.1f}%"
         )
     return 0
 

@@ -161,6 +161,26 @@ def test_list_runs_skips_corrupt_file(capsys, runs_dir):
     assert json.loads(capsys.readouterr().out)["run_id"] == run_id
 
 
+def test_list_runs_shows_candidate_model(capsys, runs_dir):
+    from tokenpilot import store
+
+    decision = {"ship": True, "savings_pct": 50.0}
+    store.save_run("bot", {"candidate": {"model": "claude-haiku-4-5"}, "decision": decision}, runs_dir=runs_dir)
+    store.save_run("bot", {"candidate": {"model": "claude-sonnet-4-5"}, "decision": decision}, runs_dir=runs_dir)
+    legacy_id, _ = store.save_run("bot", {"decision": {"ship": False, "savings_pct": 0.0}}, runs_dir=runs_dir)
+
+    exit_code = main(["list-runs", "--runs-dir", str(runs_dir)])
+    captured = capsys.readouterr()
+
+    assert exit_code == 0
+    assert "candidate" in captured.out.splitlines()[0]
+    assert "claude-haiku-4-5" in captured.out
+    assert "claude-sonnet-4-5" in captured.out
+    (legacy_line,) = [line for line in captured.out.splitlines() if legacy_id in line]
+    assert legacy_line.split()[2] == "-"
+    assert "Traceback" not in captured.err
+
+
 def test_provider_error_exits_2_without_saving(capsys, runs_dir, monkeypatch):
     class FailingProvider:
         def __init__(self, eval_cases):
