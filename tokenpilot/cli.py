@@ -123,6 +123,22 @@ def cmd_run(args) -> int:
         print(f"\nTotal API spend this run: ${provider.spent_usd:.6f}")
 
     run_id, path = store.save_run(task.name, record, runs_dir=args.runs_dir)
+    config_written = False
+    if args.write_config is not None and decision.ship:
+        deploy = {
+            "task_name": task.name,
+            "model": candidate.model,
+            "prompt_template": candidate.prompt_template,
+            "run_id": run_id,
+            "savings_pct": decision.savings_pct,
+            "quality_drop": decision.quality_drop,
+        }
+        try:
+            args.write_config.write_text(json.dumps(deploy, indent=2) + "\n")
+        except OSError as e:
+            print(f"Error: could not write config to {args.write_config}: {e.strerror or e}", file=sys.stderr)
+            return 2
+        config_written = True
     if args.json:
         summary = {
             "run_id": run_id,
@@ -139,11 +155,17 @@ def cmd_run(args) -> int:
             "spent_usd": provider.spent_usd,
             "small_eval_set": small_eval_set,
         }
+        if args.write_config is not None:
+            summary["config_written"] = str(args.write_config) if config_written else None
         if "projection" in record:
             summary["projection"] = record["projection"]
         print(json.dumps(summary, default=store._json_default))
     else:
         print(f"\nSaved run {run_id} -> {path}")
+        if config_written:
+            print(f"Wrote deploy config -> {args.write_config}")
+        elif args.write_config is not None:
+            print(f"Gate rejected: no deploy config written to {args.write_config}")
 
     return 0 if decision.ship else 1
 
@@ -262,6 +284,11 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument(
         "--concurrency", type=_positive_int, default=1, metavar="N",
         help="Evaluate up to N cases in parallel (default 1; higher values may hit rate limits sooner)",
+    )
+    run_p.add_argument(
+        "--write-config", type=Path, default=None, metavar="PATH",
+        help="On SHIP, write the shipped model and prompt_template as JSON to PATH "
+        "(overwrites an existing file); nothing is written on REJECT",
     )
     run_p.set_defaults(func=cmd_run)
 
