@@ -5,7 +5,7 @@ import pytest
 
 from tokenpilot import cli
 from tokenpilot.cli import main
-from tokenpilot.providers import ProviderError
+from tokenpilot.providers import AnthropicProvider, ProviderError, model_tier
 
 
 def _write_task(tmp_path, **overrides):
@@ -392,3 +392,82 @@ def test_concurrency_zero_rejected(capsys, runs_dir, no_providers):
 
     assert exc.value.code == 2
     assert "--concurrency" in capsys.readouterr().err
+
+
+def _truncating_mock(monkeypatch):
+    """MockProvider whose cheap-tier (candidate) completions are all cut off."""
+    real_mock = cli.MockProvider
+
+    class TruncatingProvider(real_mock):
+        def complete(self, model, prompt):
+            completion = super().complete(model, prompt)
+            completion.truncated = model_tier(model) == "cheap"
+            return completion
+
+    monkeypatch.setattr(cli, "MockProvider", TruncatingProvider)
+
+
+def test_truncated_outputs_warn_in_text_report(capsys, runs_dir, monkeypatch):
+    _truncating_mock(monkeypatch)
+    main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir)])
+    out = capsys.readouterr().out
+
+    record = json.loads(next(runs_dir.glob("*/*.json")).read_text())
+    n = len(record["candidate"]["case_results"])
+    assert f"Warning: outputs cut off at max_tokens -- baseline 0/{n} cases, candidate {n}/{n} cases" in out
+    assert record["truncated_cases"] == {"baseline": 0, "candidate": n}
+    assert all(r["truncated"] for r in record["candidate"]["case_results"])
+
+
+def test_truncated_cases_in_json_summary(capsys, runs_dir, monkeypatch):
+    _truncating_mock(monkeypatch)
+    main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir), "--json"])
+    out = capsys.readouterr().out
+
+    assert len(out.strip().splitlines()) == 1
+    summary = json.loads(out)
+    assert summary["truncated_cases"]["baseline"] == 0
+    assert summary["truncated_cases"]["candidate"] > 0
+
+
+def test_mock_run_has_no_truncation_warning(capsys, runs_dir):
+    main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir)])
+    out = capsys.readouterr().out
+
+    assert "cut off" not in out
+    record = json.loads(next(runs_dir.glob("*/*.json")).read_text())
+    assert record["truncated_cases"] == {"baseline": 0, "candidate": 0}
+
+
+def test_list_and_show_run_load_old_records_without_truncated_field(capsys, runs_dir):
+    main(["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir)])
+    path = next(runs_dir.glob("*/*.json"))
+    record = json.loads(path.read_text())
+    del record["truncated_cases"]
+    for side in ("baseline", "candidate"):
+        for r in record[side]["case_results"]:
+            del r["truncated"]
+    path.write_text(json.dumps(record))
+    capsys.readouterr()
+
+    assert main(["list-runs", "--runs-dir", str(runs_dir)]) == 0
+    assert record["run_id"] in capsys.readouterr().out
+    assert main(["show-run", record["run_id"], "--runs-dir", str(runs_dir)]) == 0
+    assert json.loads(capsys.readouterr().out)["run_id"] == record["run_id"]
+
+
+class _FakeResponse:
+    def __init__(self, stop_reason):
+        self.stop_reason = stop_reason
+        self.content = [type("Block", (), {"text": "partial"})()]
+        self.usage = type("Usage", (), {"input_tokens": 3, "output_tokens": 1024})()
+
+
+@pytest.mark.parametrize("stop_reason, expected", [("max_tokens", True), ("end_turn", False)])
+def test_anthropic_provider_flags_max_tokens_stop(stop_reason, expected):
+    provider = AnthropicProvider.__new__(AnthropicProvider)  # skip SDK construction
+    provider._api_error = ProviderError
+    provider.client = type("C", (), {})()
+    provider.client.messages = type("M", (), {"create": lambda self, **kw: _FakeResponse(stop_reason)})()
+
+    assert provider.complete("claude-opus-5", "hi").truncated is expected

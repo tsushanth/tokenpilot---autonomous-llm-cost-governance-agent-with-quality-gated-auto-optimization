@@ -59,6 +59,7 @@ class CaseResult:
     cost: float
     input_tokens: int
     output_tokens: int
+    truncated: bool = False  # output cut off at max_tokens
 
 
 @dataclass

@@ -19,6 +19,7 @@ def _evaluate_case(provider, model: str, prompt_template: str, case) -> CaseResu
         cost=cost,
         input_tokens=completion.input_tokens,
         output_tokens=completion.output_tokens,
+        truncated=getattr(completion, "truncated", False),
     )
 
 

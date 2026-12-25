@@ -81,12 +81,25 @@ def cmd_run(args) -> int:
         _print_report(task, baseline, candidate, decision)
         _print_regressions(regressed)
 
+    truncated = {
+        "baseline": sum(1 for r in baseline.case_results if r.truncated),
+        "candidate": sum(1 for r in candidate.case_results if r.truncated),
+    }
+    if not args.json and (truncated["baseline"] or truncated["candidate"]):
+        print(
+            f"\nWarning: outputs cut off at max_tokens -- baseline "
+            f"{truncated['baseline']}/{len(baseline.case_results)} cases, candidate "
+            f"{truncated['candidate']}/{len(candidate.case_results)} cases; "
+            "quality scores may be understated"
+        )
+
     record = {
         "baseline": asdict(baseline),
         "candidate": asdict(candidate),
         "decision": asdict(decision),
         "attempts": attempts,
         "regressions": regressed,
+        "truncated_cases": truncated,
         "spent_usd": provider.spent_usd,
     }
     if args.monthly_calls is not None and task.eval_cases:
@@ -111,6 +124,7 @@ def cmd_run(args) -> int:
             "savings_pct": decision.savings_pct,
             "attempts": attempts,
             "regressions": regressed,
+            "truncated_cases": truncated,
             "spent_usd": provider.spent_usd,
         }
         if "projection" in record:
