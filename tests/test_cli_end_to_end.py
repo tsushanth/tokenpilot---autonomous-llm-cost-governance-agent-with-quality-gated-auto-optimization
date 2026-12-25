@@ -64,6 +64,59 @@ def test_missing_field_names_the_field(capsys, tmp_path, no_providers):
     assert "Traceback" not in err
 
 
+def _run_invalid(capsys, tmp_path, **overrides):
+    path = _write_task(tmp_path, **overrides)
+    exit_code = main(["run", path, "--mock", "--runs-dir", str(tmp_path / "runs")])
+    err = capsys.readouterr().err
+    assert exit_code == 2
+    assert "Traceback" not in err
+    assert not (tmp_path / "runs").exists()
+    return err
+
+
+def test_template_without_input_exits_2(capsys, tmp_path, no_providers):
+    err = _run_invalid(capsys, tmp_path, prompt_template="Answer the customer politely.")
+    assert "no {input} placeholder" in err
+
+
+def test_template_with_unescaped_braces_suggests_doubling(capsys, tmp_path, no_providers):
+    err = _run_invalid(capsys, tmp_path, prompt_template='Reply as JSON like {"a": 1}: {input}')
+    assert 'unexpected placeholder {"a"}' in err
+    assert "{{ and }}" in err
+
+
+def test_template_with_positional_field_is_rejected(capsys, tmp_path, no_providers):
+    err = _run_invalid(capsys, tmp_path, prompt_template="{} then {input}")
+    assert "positional {}" in err
+
+
+def test_template_with_malformed_brace_is_rejected(capsys, tmp_path, no_providers):
+    err = _run_invalid(capsys, tmp_path, prompt_template="Answer {input} }")
+    assert "malformed braces" in err
+    assert "{{ and }}" in err
+
+
+def test_escaped_braces_in_template_are_accepted():
+    from tokenpilot import store
+
+    task = store.load_task("examples/support_bot_task.json")
+    task.prompt_template = 'Reply as JSON like {{"a": 1}}: {input}'
+    assert store.validate_task(task) == []
+
+
+@pytest.mark.parametrize("bad", [-1, "x", 1.5, True])
+def test_bad_max_case_drop_exits_2(capsys, tmp_path, no_providers, bad):
+    err = _run_invalid(capsys, tmp_path, max_case_drop=bad)
+    assert "max_case_drop must be a number between 0 and 1" in err
+
+
+@pytest.mark.parametrize("example", ["support_bot_task.json", "refund_bot_task.json"])
+def test_example_tasks_validate(example):
+    from tokenpilot import store
+
+    assert store.validate_task(store.load_task(f"examples/{example}")) == []
+
+
 @pytest.fixture
 def runs_dir(tmp_path):
     d = tmp_path / "runs"
