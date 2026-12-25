@@ -17,6 +17,9 @@ from tokenpilot.providers import (
     ProviderError,
 )
 
+# Below this many eval cases, a single noisy output can swing the gate.
+MIN_RECOMMENDED_CASES = 10
+
 
 def cmd_run(args) -> int:
     try:
@@ -37,6 +40,14 @@ def cmd_run(args) -> int:
         for problem in problems:
             print(f"  - {problem}", file=sys.stderr)
         return 2
+
+    small_eval_set = len(task.eval_cases) < MIN_RECOMMENDED_CASES
+    if small_eval_set:
+        print(
+            f"Warning: only {len(task.eval_cases)} eval cases (recommended at least "
+            f"{MIN_RECOMMENDED_CASES}); gate decisions on few cases are noisy.",
+            file=sys.stderr,
+        )
 
     if args.mock:
         provider = MockProvider(task.eval_cases)
@@ -126,6 +137,7 @@ def cmd_run(args) -> int:
             "regressions": regressed,
             "truncated_cases": truncated,
             "spent_usd": provider.spent_usd,
+            "small_eval_set": small_eval_set,
         }
         if "projection" in record:
             summary["projection"] = record["projection"]
