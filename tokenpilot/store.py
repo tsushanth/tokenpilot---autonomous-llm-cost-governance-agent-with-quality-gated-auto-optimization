@@ -2,6 +2,7 @@
 ./runs/. No database -- this is a single-user local CLI."""
 
 import json
+import re
 import uuid
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -35,6 +36,16 @@ def validate_task(task: Task) -> list:
                 f"eval case {case.id!r} uses unknown scorer {case.scorer!r}; "
                 f"known scorers: {', '.join(sorted(SCORERS))}"
             )
+        elif case.scorer == "regex":
+            if not isinstance(case.expected, str):
+                errors.append(
+                    f"eval case {case.id!r}: regex 'expected' must be a string pattern, got {case.expected!r}"
+                )
+                continue
+            try:
+                re.compile(case.expected)
+            except (re.error, OverflowError, RecursionError) as e:
+                errors.append(f"eval case {case.id!r}: invalid regex {case.expected!r}: {e}")
     tol = task.quality_tolerance
     if isinstance(tol, bool) or not isinstance(tol, (int, float)) or not 0 <= tol <= 1:
         errors.append(f"quality_tolerance must be a number between 0 and 1, got {tol!r}")
