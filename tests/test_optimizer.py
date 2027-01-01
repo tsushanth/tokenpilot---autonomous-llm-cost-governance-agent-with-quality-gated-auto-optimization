@@ -70,6 +70,57 @@ def test_compress_prompt_preserves_placeholder():
     assert "{input}" in compressed
 
 
+def test_compress_prompt_keeps_fenced_block_identical():
+    block = "```python\ndef f(x):\n    # just a very  simple case\n\n\n\n    return x\n```"
+    assert compress_prompt(f"Please fix this:\n{block}\nKindly be  brief.") == (
+        f"fix this:\n{block}\nbe brief."
+    )
+
+
+def test_compress_prompt_protects_rest_after_unclosed_fence():
+    rest = "```\nif x:\n    just  do it"
+    assert compress_prompt(f"Please fix:\n{rest}") == f"fix:\n{rest}"
+
+
+def test_compress_prompt_fence_mentioned_in_prose_does_not_expose_code():
+    block = "```python\nif x:\n    y  = 1  # just\n```"
+    assert block in compress_prompt(f"Do not use ``` in the answer.\n{block}\nPlease go.")
+
+
+def test_compress_prompt_keeps_inline_triple_backticks():
+    assert compress_prompt("Just run ```a  `just` b``` and  please stop") == (
+        "run ```a  `just` b``` and stop"
+    )
+
+
+def test_compress_prompt_preserves_unfenced_yaml_indentation():
+    yaml = "  service:\n    ports:\n      - 80\n\tname: x"
+    assert compress_prompt(yaml) == yaml
+    assert compress_prompt("a:\n    please  use   b") == "a:\n    use b"
+
+
+def test_compress_prompt_ordinary_prose():
+    original = "\nPlease help the  user.  \n \n\n\nPlease be very\tbrief. \n"
+    assert compress_prompt(original) == "help the user.\n\nbe brief."
+
+
+def test_compress_prompt_bundled_examples_unchanged():
+    expected = {
+        "refund_bot": (
+            "You are a refund policy assistant. determine the customer's exact refund "
+            "eligibility, amount, and timeline to fully resolve their request. cite the "
+            "specific policy.\n\nRequest: {input}"
+        ),
+        "support_bot": (
+            "You are a helpful customer support assistant. answer the customer's question "
+            "to resolve their issue. be concise.\n\nQuestion: {input}"
+        ),
+    }
+    for name, prompt in expected.items():
+        with open(f"examples/{name}_task.json") as f:
+            assert compress_prompt(json.load(f)["prompt_template"]) == prompt
+
+
 def test_generate_candidate_routes_to_cheap_tier():
     task = Task(
         name="t",
