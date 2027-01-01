@@ -20,7 +20,57 @@ def load_task(path) -> Task:
         return Task.from_dict(json.load(f))
 
 
-def validate_task(task: Task) -> list:
+def _is_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _scorer_problems(case, mock: bool) -> list:
+    """Problems with one case's scorer settings, each naming the case id."""
+    problems = []
+    if case.scorer == "numeric_tolerance":
+        try:
+            float(case.expected)
+        except (TypeError, ValueError, OverflowError):
+            problems.append(
+                f"eval case {case.id!r}: numeric_tolerance needs a numeric expected value, "
+                f"got {case.expected!r}"
+            )
+        if not isinstance(case.scorer_args, dict):
+            problems.append(
+                f"eval case {case.id!r}: scorer_args must be an object, got {case.scorer_args!r}"
+            )
+        else:
+            tolerance = case.scorer_args.get("tolerance", 0)
+            if not _is_number(tolerance) or not tolerance >= 0:
+                problems.append(
+                    f"eval case {case.id!r}: scorer_args tolerance must be a non-negative "
+                    f"number, got {tolerance!r}"
+                )
+    elif case.scorer == "keyword_overlap":
+        if not isinstance(case.expected, list) or not case.expected:
+            problems.append(
+                f"eval case {case.id!r}: keyword_overlap needs expected to be a non-empty "
+                f'list of keywords, e.g. ["refund", "policy"], got {case.expected!r}'
+            )
+    elif case.scorer == "regex":
+        if not isinstance(case.expected, str):
+            problems.append(
+                f"eval case {case.id!r}: regex 'expected' must be a string pattern, got {case.expected!r}"
+            )
+        else:
+            try:
+                re.compile(case.expected)
+            except (re.error, OverflowError, RecursionError) as e:
+                problems.append(f"eval case {case.id!r}: invalid regex {case.expected!r}: {e}")
+    elif case.scorer == "llm_judge" and mock:
+        problems.append(
+            f"eval case {case.id!r}: llm_judge is not supported under --mock; "
+            "run without --mock or use another scorer"
+        )
+    return problems
+
+
+def validate_task(task: Task, mock: bool = False) -> list:
     """Return problems that would otherwise fail a run after provider calls began."""
     errors = []
     if task.baseline_model not in PRICE_TABLE:
@@ -36,19 +86,13 @@ def validate_task(task: Task) -> list:
                 f"eval case {case.id!r} uses unknown scorer {case.scorer!r}; "
                 f"known scorers: {', '.join(sorted(SCORERS))}"
             )
-        elif case.scorer == "regex":
-            if not isinstance(case.expected, str):
-                errors.append(
-                    f"eval case {case.id!r}: regex 'expected' must be a string pattern, got {case.expected!r}"
-                )
-                continue
-            try:
-                re.compile(case.expected)
-            except (re.error, OverflowError, RecursionError) as e:
-                errors.append(f"eval case {case.id!r}: invalid regex {case.expected!r}: {e}")
+        errors.extend(_scorer_problems(case, mock))
     tol = task.quality_tolerance
-    if isinstance(tol, bool) or not isinstance(tol, (int, float)) or not 0 <= tol <= 1:
+    if not _is_number(tol) or not 0 <= tol <= 1:
         errors.append(f"quality_tolerance must be a number between 0 and 1, got {tol!r}")
+    drop = task.max_case_drop
+    if drop is not None and (not _is_number(drop) or not 0 <= drop <= 1):
+        errors.append(f"max_case_drop must be a number between 0 and 1, got {drop!r}")
     return errors
 
 

@@ -34,7 +34,7 @@ def cmd_run(args) -> int:
         print(f"Error: {args.task_file} is missing required field {e.args[0]!r}", file=sys.stderr)
         return 2
 
-    problems = store.validate_task(task)
+    problems = store.validate_task(task, mock=args.mock)
     if problems:
         print(f"Error: invalid task file {args.task_file}:", file=sys.stderr)
         for problem in problems:
