@@ -3,6 +3,7 @@
 Every scorer returns a float in [0.0, 1.0] where 1.0 is a perfect match.
 """
 
+import json
 import re
 
 
@@ -26,6 +27,27 @@ def numeric_tolerance(output: str, case) -> float:
         return 0.0
     value = float(match.group())
     return 1.0 if abs(value - float(case.expected)) <= tolerance else 0.0
+
+
+def regex(output: str, case) -> float:
+    return 1.0 if re.search(case.expected, output) else 0.0
+
+
+def valid_json(output: str, case) -> float:
+    """1.0 if the whole output is JSON. If `expected` is a list of keys, the
+    output must be an object and the score is the fraction of keys present."""
+    try:
+        data = json.loads(output.strip())
+    except (ValueError, RecursionError):
+        return 0.0
+    keys = case.expected
+    if not isinstance(keys, list):
+        return 1.0
+    if not isinstance(data, dict):
+        return 0.0
+    if not keys:
+        return 1.0
+    return sum(1 for key in keys if str(key) in data) / len(keys)
 
 
 def llm_judge(output: str, case, provider=None) -> float:
@@ -58,6 +80,8 @@ SCORERS = {
     "exact_match": exact_match,
     "keyword_overlap": keyword_overlap,
     "numeric_tolerance": numeric_tolerance,
+    "regex": regex,
+    "valid_json": valid_json,
     "llm_judge": llm_judge,
 }
 

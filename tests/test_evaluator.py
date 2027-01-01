@@ -1,9 +1,12 @@
+import json
+
 import pytest
 
+from tokenpilot import cli
 from tokenpilot.models import EvalCase
 from tokenpilot.providers import MockProvider
 from tokenpilot.evaluator import run_eval_set
-from tokenpilot.scoring import exact_match, keyword_overlap, numeric_tolerance, llm_judge
+from tokenpilot.scoring import exact_match, keyword_overlap, numeric_tolerance, llm_judge, score
 
 
 def test_exact_match():
@@ -25,6 +28,52 @@ def test_numeric_tolerance():
     assert numeric_tolerance("The answer is 42.5", case) == 1.0
     assert numeric_tolerance("The answer is 50", case) == 0.0
     assert numeric_tolerance("no number here", case) == 0.0
+
+
+def test_regex():
+    case = EvalCase(id="c1", input="x", scorer="regex", expected=r"ORD-\d{4}")
+    assert score("Your order is ORD-1234.", case) == 1.0
+    assert score("Your order is ORD-12.", case) == 0.0
+
+
+def test_valid_json_without_keys():
+    case = EvalCase(id="c1", input="x", scorer="valid_json", expected=None)
+    assert score(' {"a": 1}\n', case) == 1.0
+    assert score("[1, 2]", case) == 1.0
+    assert score('{"a": 1', case) == 0.0
+    assert score('Here you go: {"a": 1}', case) == 0.0
+    assert score('```json\n{"a": 1}\n```', case) == 0.0
+    assert score("", case) == 0.0
+
+
+def test_valid_json_with_expected_keys():
+    case = EvalCase(id="c1", input="x", scorer="valid_json", expected=["id", "total"])
+    assert score('{"id": 1, "total": null}', case) == 1.0
+    assert score('{"id": 1}', case) == 0.5
+    assert score('["id", "total"]', case) == 0.0  # not an object
+
+
+@pytest.mark.parametrize("pattern", ["(unclosed", None, ["a"]])
+def test_bad_regex_pattern_exits_2_before_provider(pattern, capsys, tmp_path, monkeypatch):
+    def fail(*args, **kwargs):
+        raise AssertionError("provider should not be constructed for an invalid task")
+
+    monkeypatch.setattr(cli, "MockProvider", fail)
+    monkeypatch.setattr(cli, "AnthropicProvider", fail)
+    path = tmp_path / "task.json"
+    path.write_text(json.dumps({
+        "name": "t",
+        "baseline_model": "claude-opus-5",
+        "prompt_template": "{input}",
+        "quality_tolerance": 0.1,
+        "eval_cases": [{"id": "bad_case", "input": "x", "scorer": "regex", "expected": pattern}],
+    }))
+
+    assert cli.main(["run", str(path), "--mock", "--runs-dir", str(tmp_path / "runs")]) == 2
+    err = capsys.readouterr().err
+    assert "'bad_case'" in err
+    assert "regex" in err
+    assert "Traceback" not in err
 
 
 def test_llm_judge_rejects_mock_provider():

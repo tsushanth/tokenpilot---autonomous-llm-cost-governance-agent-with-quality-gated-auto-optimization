@@ -35,7 +35,7 @@ tokenpilot run <task.json>
 A **task** is a JSON file: a prompt template, a baseline model, a quality
 tolerance, and a list of eval cases (input + expected answer + scorer).
 Scoring is deterministic (`exact_match`, `keyword_overlap`,
-`numeric_tolerance`) so the gate's decision is reproducible — no LLM judging
+`numeric_tolerance`, `regex`, `valid_json`) so the gate's decision is reproducible — no LLM judging
 its own homework unless you opt into `llm_judge` with a real API key.
 
 ## Quickstart (no API key required)
@@ -100,6 +100,30 @@ of canned mock text. Requires the `anthropic` package (`pip install -e .`).
 
 `mock_baseline` / `mock_candidate` are only used under `--mock`; they're
 ignored (and unnecessary) when running against a real API key.
+
+### Scoring structured outputs
+
+`regex` scores 1.0 if the pattern in `expected` is found anywhere in the
+output, else 0.0. Matching is case-sensitive; use `^...$` to match the whole
+output. An invalid pattern is reported before any model is called.
+
+```json
+{"id": "label", "input": "...", "scorer": "regex", "expected": "^(bug|feature|question)$"}
+```
+
+`valid_json` scores 1.0 if the whole output parses as JSON, else 0.0. If
+`expected` is a list of keys, the output must be a JSON object and the score is
+the fraction of those top-level keys present. Omit `expected` to check syntax
+only.
+
+```json
+{"id": "order", "input": "...", "scorer": "valid_json", "expected": ["order_id", "total"]}
+```
+
+**Code fences score 0.0:** models often wrap JSON in ```` ```json ```` fences or
+add prose around it. `valid_json` rejects both, because a strict parser would
+too. If that is not what you want, tell the model in your prompt to return only
+raw JSON.
 
 ## Running the tests
 

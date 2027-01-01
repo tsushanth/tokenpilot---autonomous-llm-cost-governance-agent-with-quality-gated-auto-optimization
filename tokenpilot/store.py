@@ -2,6 +2,7 @@
 ./runs/. No database -- this is a single-user local CLI."""
 
 import json
+import re
 import uuid
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -51,6 +52,16 @@ def _scorer_problems(case, mock: bool) -> list:
                 f"eval case {case.id!r}: keyword_overlap needs expected to be a non-empty "
                 f'list of keywords, e.g. ["refund", "policy"], got {case.expected!r}'
             )
+    elif case.scorer == "regex":
+        if not isinstance(case.expected, str):
+            problems.append(
+                f"eval case {case.id!r}: regex 'expected' must be a string pattern, got {case.expected!r}"
+            )
+        else:
+            try:
+                re.compile(case.expected)
+            except (re.error, OverflowError, RecursionError) as e:
+                problems.append(f"eval case {case.id!r}: invalid regex {case.expected!r}: {e}")
     elif case.scorer == "llm_judge" and mock:
         problems.append(
             f"eval case {case.id!r}: llm_judge is not supported under --mock; "
