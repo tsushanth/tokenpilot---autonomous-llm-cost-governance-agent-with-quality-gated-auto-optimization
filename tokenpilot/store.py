@@ -3,12 +3,14 @@
 
 import json
 import re
+import string
 import uuid
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 
 from tokenpilot.models import Task
+from tokenpilot.optimizer import compress_prompt
 from tokenpilot.providers import PRICE_TABLE
 from tokenpilot.scoring import SCORERS
 
@@ -93,6 +95,40 @@ def validate_task(task: Task, mock: bool = False) -> list:
     drop = task.max_case_drop
     if drop is not None and (not _is_number(drop) or not 0 <= drop <= 1):
         errors.append(f"max_case_drop must be a number between 0 and 1, got {drop!r}")
+    errors.extend(_validate_prompt_template(task.prompt_template))
+    return errors
+
+
+_BRACE_HINT = "escape literal braces as {{ and }}"
+
+
+def _validate_prompt_template(template) -> list:
+    if not isinstance(template, str):
+        return [f"prompt_template must be a string, got {type(template).__name__}"]
+    try:
+        fields = [f for _, f, _, _ in string.Formatter().parse(template) if f is not None]
+    except ValueError as e:
+        return [f"prompt_template has malformed braces ({e}); {_BRACE_HINT}"]
+    errors = []
+    if "input" not in fields:
+        errors.append(
+            "prompt_template has no {input} placeholder, so every eval case would get "
+            "the same prompt; add {input} where the case input should go"
+        )
+    for field in dict.fromkeys(f for f in fields if f != "input"):
+        label = f"{{{field}}}" if field else "positional {}"
+        errors.append(
+            f"prompt_template has unexpected placeholder {label}; only {{input}} is "
+            f"supported -- {_BRACE_HINT}"
+        )
+    if errors:
+        return errors
+    compressed = compress_prompt(template)
+    for name, text in (("prompt_template", template), ("compressed prompt_template", compressed)):
+        try:
+            text.format(input="")
+        except (KeyError, IndexError, ValueError, AttributeError) as e:
+            errors.append(f"{name} fails to format ({type(e).__name__}: {e}); {_BRACE_HINT}")
     return errors
 
 
