@@ -30,6 +30,23 @@ def test_numeric_tolerance():
     assert numeric_tolerance("no number here", case) == 0.0
 
 
+@pytest.mark.parametrize("output, expected", [
+    ("The total is $1,200", 1200),
+    ("The total is $1,200.50", 1200.5),
+    ("1,234,567.50", 1234567.5),
+    ("Change: -1,200", -1200),
+    ("1200 units", 1200),
+    ("-3.5", -3.5),
+    ("1,200, then 5", 1200),
+    ("1, 2, 3", 1),
+    ("1,2,3", 1),
+    ("1,2000", 1),  # not a valid group of three digits
+])
+def test_numeric_tolerance_thousands_separators(output, expected):
+    case = EvalCase(id="c1", input="x", scorer="numeric_tolerance", expected=expected)
+    assert numeric_tolerance(output, case) == 1.0
+
+
 def test_regex():
     case = EvalCase(id="c1", input="x", scorer="regex", expected=r"ORD-\d{4}")
     assert score("Your order is ORD-1234.", case) == 1.0
