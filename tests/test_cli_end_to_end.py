@@ -3,8 +3,9 @@ import shutil
 
 import pytest
 
-from tokenpilot import cli
+from tokenpilot import cli, store
 from tokenpilot.cli import main
+from tokenpilot.models import EvalCase, Task
 from tokenpilot.providers import AnthropicProvider, ProviderError, model_tier
 
 
@@ -102,6 +103,45 @@ def test_missing_field_names_the_field(capsys, tmp_path, no_providers):
     assert exit_code == 2
     assert "'prompt_template'" in err
     assert "Traceback" not in err
+
+
+@pytest.mark.parametrize("value", ["0.5", True, -0.1, 1.5])
+def test_invalid_max_case_drop_exits_2(capsys, tmp_path, no_providers, value):
+    path = _write_task(tmp_path, max_case_drop=value)
+
+    assert main(["run", path, "--mock", "--runs-dir", str(tmp_path / "runs")]) == 2
+    assert "max_case_drop" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("settings, message", [
+    ({"scorer": "numeric_tolerance", "expected": "forty"}, "numeric expected value"),
+    ({"scorer": "numeric_tolerance", "expected": None}, "numeric expected value"),
+    ({"scorer": "numeric_tolerance", "expected": 4, "scorer_args": {"tolerance": "1"}}, "tolerance must be"),
+    ({"scorer": "numeric_tolerance", "expected": 4, "scorer_args": {"tolerance": -1}}, "tolerance must be"),
+    ({"scorer": "numeric_tolerance", "expected": 4, "scorer_args": None}, "scorer_args must be"),
+    ({"scorer": "keyword_overlap", "expected": "refund"}, "non-empty list"),
+    ({"scorer": "keyword_overlap", "expected": []}, "non-empty list"),
+    ({"scorer": "llm_judge", "expected": "Paris"}, "not supported under --mock"),
+])
+def test_invalid_scorer_settings_exit_2(capsys, tmp_path, no_providers, settings, message):
+    cases = _cases(2)
+    cases[1].update(settings)
+    path = _write_task(tmp_path, eval_cases=cases)
+
+    assert main(["run", path, "--mock", "--runs-dir", str(tmp_path / "runs")]) == 2
+    err = capsys.readouterr().err
+    assert "'case-1'" in err
+    assert "'case-0'" not in err
+    assert message in err
+
+
+def test_valid_scorer_settings_pass_validation():
+    cases = [
+        EvalCase(id="n", input="x", scorer="numeric_tolerance", expected="42", scorer_args={"tolerance": 0.5}),
+        EvalCase(id="j", input="x", scorer="llm_judge", expected="Paris"),
+    ]
+    for drop in (None, 0, 1):
+        assert store.validate_task(Task("t", "claude-opus-5", "{input}", 0.1, cases, max_case_drop=drop)) == []
 
 
 @pytest.fixture
