@@ -22,10 +22,11 @@ def keyword_overlap(output: str, case) -> float:
 
 def numeric_tolerance(output: str, case) -> float:
     tolerance = case.scorer_args.get("tolerance", 0)
-    match = re.search(r"-?\d+(\.\d+)?", output)
+    # Try a comma-grouped number ("1,200.50") first, then a plain one.
+    match = re.search(r"-?(\d{1,3}(,\d{3})+(?!\d)|\d+)(\.\d+)?", output)
     if not match:
         return 0.0
-    value = float(match.group())
+    value = float(match.group().replace(",", ""))
     return 1.0 if abs(value - float(case.expected)) <= tolerance else 0.0
 
 
