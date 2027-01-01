@@ -85,6 +85,16 @@ def test_compress_prompt_protects_rest_after_unclosed_fence():
 def test_compress_prompt_fence_mentioned_in_prose_does_not_expose_code():
     block = "```python\nif x:\n    y  = 1  # just\n```"
     assert block in compress_prompt(f"Do not use ``` in the answer.\n{block}\nPlease go.")
+    bare = block.replace("python", "")
+    assert compress_prompt(f"Do not use ``` in the answer.\n{bare}\nPlease go  now.") == (
+        f"Do not use ``` in the answer.\n{bare}\ngo now."
+    )
+
+
+def test_compress_prompt_keeps_block_opened_after_indent_list_or_quote_marker():
+    for marker in ("  ", "- ", "1. ", "> "):
+        block = f"{marker}```\n   y  = 1  # just\n   ```"
+        assert compress_prompt(f"Please fix:\n{block}\nPlease go.") == f"fix:\n{block}\ngo."
 
 
 def test_compress_prompt_keeps_inline_triple_backticks():

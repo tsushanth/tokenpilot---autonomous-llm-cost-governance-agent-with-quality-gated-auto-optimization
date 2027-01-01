@@ -27,11 +27,15 @@ _FILLER_REPLACEMENTS = [
 ]
 
 
-# Triple-backtick code: either closed on the same line, or a block running to the
-# next line holding only a closing fence. An unclosed block runs to the end of
-# the template, so ambiguous text is left alone rather than damaged.
+# Triple-backtick code: either a block running to the next line holding only a
+# closing fence, or code closed on the same line. A block must open at the start
+# of a line (after any indentation, list or quote markers), so ``` mentioned in
+# prose does not open one. An unclosed block runs to the end of the template, so
+# ambiguous text is left alone rather than damaged.
 _FENCE = re.compile(
-    r"(`{3,})(?:[^\n]+?\1|[^`\n]*$.*?(?:^[ \t]*\1`*[ \t\r]*$|\Z))",
+    r"^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+|>[ \t]*)*"
+    r"(`{3,})[^`\n]*$.*?(?:^[ \t]*\1`*[ \t\r]*$|\Z)"
+    r"|(`{3,})[^\n]+?\2",
     re.MULTILINE | re.DOTALL,
 )
 
