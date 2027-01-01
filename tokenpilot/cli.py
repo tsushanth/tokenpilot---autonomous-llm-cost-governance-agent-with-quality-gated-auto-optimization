@@ -10,6 +10,7 @@ from pathlib import Path
 from tokenpilot import gate, optimizer, store
 from tokenpilot.evaluator import run_eval_set
 from tokenpilot.providers import (
+    PRICES_AS_OF,
     AnthropicProvider,
     BudgetExceeded,
     MeteredProvider,
@@ -113,6 +114,7 @@ def cmd_run(args) -> int:
         "regressions": regressed,
         "truncated_cases": truncated,
         "spent_usd": provider.spent_usd,
+        "prices_as_of": PRICES_AS_OF,
     }
     if args.monthly_calls is not None and task.eval_cases:
         projection = gate.project_monthly(decision, len(task.eval_cases), args.monthly_calls)
@@ -155,6 +157,7 @@ def cmd_run(args) -> int:
             "truncated_cases": truncated,
             "input_tokens": input_tokens,
             "spent_usd": provider.spent_usd,
+            "prices_as_of": PRICES_AS_OF,
             "small_eval_set": small_eval_set,
         }
         if args.write_config is not None:
@@ -184,6 +187,7 @@ def _print_report(task, baseline, candidate, decision, input_tokens=None) -> Non
     print(f"{'':12}{'model':<28}{'quality':>10}{'cost ($)':>12}")
     print(f"{'baseline':12}{baseline.model:<28}{baseline.avg_quality:>10.3f}{baseline.total_cost:>12.6f}")
     print(f"{'candidate':12}{candidate.model:<28}{candidate.avg_quality:>10.3f}{candidate.total_cost:>12.6f}")
+    print(f"Prices as of {PRICES_AS_OF}")
     if input_tokens is not None:
         print(
             f"Input tokens (as reported by provider): baseline {input_tokens['baseline']:,}, "

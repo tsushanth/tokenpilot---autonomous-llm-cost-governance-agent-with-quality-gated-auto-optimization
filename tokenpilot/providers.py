@@ -11,10 +11,14 @@ from typing import Protocol
 
 # Two-tier price table (USD per 1M tokens). Two tiers is enough to prove
 # auto-routing savings; adding more providers/tiers is a config change.
+# Source: Anthropic's pricing page,
+# https://platform.claude.com/docs/en/about-claude/pricing
+# Update PRICES_AS_OF whenever these prices are changed or re-checked.
+PRICES_AS_OF = "2026-12-31"
 PRICE_TABLE = {
-    "claude-opus-5": {"tier": "expensive", "input_per_mtok": 15.00, "output_per_mtok": 75.00},
-    "claude-sonnet-5": {"tier": "mid", "input_per_mtok": 3.00, "output_per_mtok": 15.00},
-    "claude-haiku-4-5-20251001": {"tier": "cheap", "input_per_mtok": 0.80, "output_per_mtok": 4.00},
+    "claude-opus-5": {"tier": "expensive", "input_per_mtok": 5.00, "output_per_mtok": 25.00},
+    "claude-sonnet-5": {"tier": "mid", "input_per_mtok": 2.00, "output_per_mtok": 10.00},
+    "claude-haiku-4-5-20251001": {"tier": "cheap", "input_per_mtok": 1.00, "output_per_mtok": 5.00},
 }
 
 CHEAP_MODEL = "claude-haiku-4-5-20251001"

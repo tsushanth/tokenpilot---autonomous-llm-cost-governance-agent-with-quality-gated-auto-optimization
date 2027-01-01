@@ -6,7 +6,7 @@ import pytest
 from tokenpilot import cli, store
 from tokenpilot.cli import main
 from tokenpilot.models import EvalCase, Task
-from tokenpilot.providers import AnthropicProvider, ProviderError, model_tier
+from tokenpilot.providers import PRICES_AS_OF, AnthropicProvider, ProviderError, compute_cost, model_tier
 
 
 def _write_task(tmp_path, **overrides):
@@ -167,6 +167,33 @@ def test_refund_bot_escalates_past_rejected_cheap_tier(capsys, runs_dir):
     assert exit_code == 0
     assert "-> REJECT" in out
     assert "Gate: SHIP" in out
+    record = json.loads(next(runs_dir.glob("*/*.json")).read_text())
+    assert record["candidate"]["model"] == "claude-sonnet-5"
+
+
+@pytest.mark.parametrize("model, input_price, output_price", [
+    ("claude-opus-5", 5.00, 25.00),
+    ("claude-sonnet-5", 2.00, 10.00),
+    ("claude-haiku-4-5-20251001", 1.00, 5.00),
+])
+def test_compute_cost_uses_published_prices(model, input_price, output_price):
+    assert compute_cost(model, 1_000_000, 0) == pytest.approx(input_price)
+    assert compute_cost(model, 0, 1_000_000) == pytest.approx(output_price)
+    assert compute_cost(model, 1_000_000, 1_000_000) == pytest.approx(input_price + output_price)
+
+
+@pytest.mark.parametrize("json_mode", [False, True])
+def test_price_date_reported_and_saved(capsys, runs_dir, json_mode):
+    args = ["run", "examples/support_bot_task.json", "--mock", "--runs-dir", str(runs_dir)]
+    main(args + (["--json"] if json_mode else []))
+    out = capsys.readouterr().out
+
+    record = json.loads(next(runs_dir.glob("*/*.json")).read_text())
+    assert record["prices_as_of"] == PRICES_AS_OF
+    if json_mode:
+        assert json.loads(out)["prices_as_of"] == record["prices_as_of"]
+    else:
+        assert f"Prices as of {record['prices_as_of']}\n" in out
 
 
 def test_run_is_persisted_and_listable(capsys, runs_dir):
