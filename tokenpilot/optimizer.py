@@ -27,16 +27,45 @@ _FILLER_REPLACEMENTS = [
 ]
 
 
-def compress_prompt(template: str) -> str:
-    text = template
+# Triple-backtick code: either a block running to the next line holding only a
+# closing fence, or code closed on the same line. A block must open at the start
+# of a line (after any indentation, list or quote markers), so ``` mentioned in
+# prose does not open one. An unclosed block runs to the end of the template, so
+# ambiguous text is left alone rather than damaged.
+_FENCE = re.compile(
+    r"^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+|>[ \t]*)*"
+    r"(`{3,})[^`\n]*$.*?(?:^[ \t]*\1`*[ \t\r]*$|\Z)"
+    r"|(`{3,})[^\n]+?\2",
+    re.MULTILINE | re.DOTALL,
+)
+
+
+def _compress_line(line: str) -> str:
+    body = line.lstrip(" \t")
+    indent = line[: len(line) - len(body)]
     for pattern, replacement in _FILLER_REPLACEMENTS:
-        text = re.sub(pattern, replacement, text)
+        body = re.sub(pattern, replacement, body)
     # Collapse whitespace left behind by the deletions above.
-    text = re.sub(r"[ \t]+", " ", text)
-    text = re.sub(r" +\n", "\n", text)
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    text = re.sub(r" {2,}", " ", text)
-    return text.strip()
+    return indent + re.sub(r"[ \t]+", " ", body).lstrip(" ")
+
+
+def _compress_prose(text: str) -> str:
+    text = "\n".join(_compress_line(line) for line in text.split("\n"))
+    text = re.sub(r"[ \t]+\n", "\n", text)
+    return re.sub(r"\n{3,}", "\n\n", text)
+
+
+def compress_prompt(template: str) -> str:
+    """Strips filler and extra whitespace, keeping fenced code blocks and the
+    leading indentation of every line as written."""
+    parts = []
+    pos = 0
+    for fence in _FENCE.finditer(template):
+        parts += [_compress_prose(template[pos:fence.start()]), fence.group()]
+        pos = fence.end()
+    parts.append(_compress_prose(template[pos:]))
+    # Drop leading blank lines only, so an indented first line stays aligned.
+    return re.sub(r"\A\s*\n", "", "".join(parts)).rstrip()
 
 
 def generate_candidates(task) -> list:
